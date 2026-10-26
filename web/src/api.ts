@@ -63,7 +63,9 @@ const canRetryWithRefresh = (path: string): boolean =>
 
 const shouldNotifyUnauthorized = (path: string): boolean => !isAuthPath(path);
 
-const parseErrorMessage = async (response: Response): Promise<string> => {
+const parseErrorMessage = async (
+	response: Pick<Response, "status" | "json">,
+): Promise<string> => {
 	let message = `Request failed: ${response.status}`;
 	try {
 		const data = (await response.json()) as { message?: string };
@@ -153,7 +155,9 @@ const client = hc<AppType>("/api", {
 	fetch: customFetch,
 });
 
-async function parseJsonResponse<T>(response: Response): Promise<T> {
+async function parseJsonResponse<T>(
+	response: Pick<Response, "ok" | "status" | "json">,
+): Promise<T> {
 	if (!response.ok) {
 		throw new Error(await parseErrorMessage(response));
 	}
