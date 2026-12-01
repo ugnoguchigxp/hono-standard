@@ -59,8 +59,13 @@ const graph = (start: string) => {
 	visit(start);
 	return files;
 };
-const graphBytes = async (files: Set<string>) => {
-	const sources = await Promise.all([...files].map(read));
+const graphBytes = async (
+	files: ReadonlySet<string>,
+	alreadyLoaded?: ReadonlySet<string>,
+) => {
+	const sources = await Promise.all(
+		[...files].filter((file) => !alreadyLoaded?.has(file)).map(read),
+	);
 	const rawBytes = sources.reduce(
 		(total, source) => total + Buffer.byteLength(source),
 		0,
@@ -366,11 +371,12 @@ await assertGraphDoesNotContain(
 	gridFiles,
 	forbidden.filter((token) => token !== "react-grid-layout"),
 );
-const dashboardBytes = await graphBytes(dashboardFiles);
+// The initial budget already accounts for chunks shared with the app entry.
+const dashboardBytes = await graphBytes(dashboardFiles, staticFiles);
 assertBudget("dashboard shell", dashboardBytes, budget.dashboardShell);
-const gridBytes = await graphBytes(gridFiles);
+const gridBytes = await graphBytes(gridFiles, staticFiles);
 assertBudget("grid surface", gridBytes, budget.gridSurface);
-const spatialBytes = await graphBytes(spatialFiles);
+const spatialBytes = await graphBytes(spatialFiles, staticFiles);
 assertBudget("spatial surface", spatialBytes, budget.spatialSurface);
 console.log(
 	`Dashboard bundle gate passed: initial=${JSON.stringify(initialBytes)} shell=${JSON.stringify(dashboardBytes)} grid=${JSON.stringify(gridBytes)} spatial=${JSON.stringify(spatialBytes)} scene=${JSON.stringify(sceneBytes)} lazy=${dashboardChunk.file}`,

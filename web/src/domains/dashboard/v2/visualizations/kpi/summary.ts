@@ -3,7 +3,10 @@ import { stateToken } from "./state";
 
 export function kpiSummary(model: KpiModel, label = "KPI"): string {
 	if (model.error || !model.items.length) return `${label}: No data`;
-	const describe = (item: KpiModel["items"][number], prefix = item.label) => {
+	const describeItem = (
+		item: KpiModel["items"][number],
+		prefix = item.label,
+	) => {
 		const parts = [`${prefix}: ${item.formatted.current ?? "—"}`];
 		if (item.formatted.previous)
 			parts.push(`previous ${item.formatted.previous}`);
@@ -15,7 +18,7 @@ export function kpiSummary(model: KpiModel, label = "KPI"): string {
 		return parts.join(", ");
 	};
 	if (model.items.length === 1)
-		return describe(model.items[0], label).slice(0, 1000);
+		return describeItem(model.items[0], label).slice(0, 1000);
 	const counts = model.items.reduce<Record<string, number>>((result, item) => {
 		result[item.state] = (result[item.state] ?? 0) + 1;
 		return result;
@@ -25,7 +28,7 @@ export function kpiSummary(model: KpiModel, label = "KPI"): string {
 		.join(", ");
 	const preview = model.items
 		.slice(0, 5)
-		.map((item) => describe(item))
+		.map((item) => describeItem(item))
 		.join("; ");
 	const remaining =
 		model.items.length > 5 ? `; ${model.items.length - 5} more` : "";
