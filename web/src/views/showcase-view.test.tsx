@@ -99,16 +99,19 @@ describe("ShowcaseView", () => {
 	it.each([
 		["Open Dialog", "Confirm deployment"],
 		["Open Panel", "Settings panel"],
-	])("keeps %s open when an old close event arrives", async (triggerName, name) => {
-		const { user } = renderWithProviders(showcase());
-		const trigger = screen.getByRole("button", { name: triggerName });
-		await user.click(trigger);
-		const dialog = screen.getByRole("dialog", { name });
-		fireEvent(dialog, new Event("cancel", { cancelable: true }));
-		await user.click(trigger);
-		fireEvent(dialog, new Event("close"));
-		expect(dialog).toBeVisible();
-	});
+	])(
+		"keeps %s open when an old close event arrives",
+		async (triggerName, name) => {
+			const { user } = renderWithProviders(showcase());
+			const trigger = screen.getByRole("button", { name: triggerName });
+			await user.click(trigger);
+			const dialog = screen.getByRole("dialog", { name });
+			fireEvent(dialog, new Event("cancel", { cancelable: true }));
+			await user.click(trigger);
+			fireEvent(dialog, new Event("close"));
+			expect(dialog).toBeVisible();
+		},
+	);
 
 	it("renders the inventory and exercises appearance and form controls", async () => {
 		const { user } = renderWithProviders(showcase());

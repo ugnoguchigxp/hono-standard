@@ -25,14 +25,19 @@ export function createTestQueryClient(): QueryClient {
 	return new QueryClient({ defaultOptions: testQueryDefaults });
 }
 
+function QueryClientWrapper(
+	queryClient: QueryClient,
+	{ children }: { children: ReactNode },
+) {
+	return (
+		<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+	);
+}
+
 export function createQueryClientWrapper(
 	queryClient = createTestQueryClient(),
 ) {
-	return function QueryClientWrapper({ children }: { children: ReactNode }) {
-		return (
-			<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-		);
-	};
+	return QueryClientWrapper.bind(null, queryClient);
 }
 
 type RenderWithProvidersOptions = Omit<RenderOptions, "wrapper"> & {
