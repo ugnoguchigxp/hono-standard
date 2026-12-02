@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, createAppQueryClient } from "./App";
 import { router } from "./router";
 
+const startTransitionWithoutRenderer = router.startTransition;
+
 const user = {
 	id: "a1a1a1a1-a1a1-41a1-a1a1-a1a1a1a1a1a1",
 	email: "user@example.com",
@@ -39,6 +41,8 @@ describe("app shell and routes", () => {
 				return new Response("not found", { status: 404 });
 			}),
 		);
+		// Reset the route before mounting a provider that acknowledges rendered transitions.
+		router.startTransition = startTransitionWithoutRenderer;
 		await router.navigate({ to: "/" });
 	});
 
