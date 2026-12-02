@@ -1,13 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+const tempRoots: string[] = [];
 
-describeWithDatabase("refresh token rotation", () => {
+afterEach(() => {
+	for (const tempRoot of tempRoots.splice(0)) {
+		fs.rmSync(tempRoot, { recursive: true, force: true });
+	}
+});
+
+describe("refresh token rotation", () => {
 	it("detects reuse and revokes the active token family", () => {
-		const email = `refresh-${randomUUID()}@example.com`;
+		const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hono-refresh-"));
+		tempRoots.push(tempRoot);
 		const script = `
 			process.env.NODE_ENV = "test";
 			process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -23,12 +31,12 @@ describeWithDatabase("refresh token rotation", () => {
 			try {
 				const authService = new AuthService(runtime.client, env);
 				await authService.createAdmin({
-					email: process.env.TEST_USER_EMAIL,
+					email: "admin@example.com",
 					displayName: "Admin User",
 					password: "password123456",
 				});
 				const login = await authService.login({
-					email: process.env.TEST_USER_EMAIL,
+					email: "admin@example.com",
 					password: "password123456",
 				});
 				const rotated = await authService.refresh(login.refreshToken);
@@ -43,7 +51,7 @@ describeWithDatabase("refresh token rotation", () => {
 				}
 
 				const concurrentLogin = await authService.login({
-					email: process.env.TEST_USER_EMAIL,
+					email: "admin@example.com",
 					password: "password123456",
 				});
 				const concurrentResults = await Promise.allSettled([
@@ -76,8 +84,7 @@ describeWithDatabase("refresh token rotation", () => {
 			encoding: "utf8",
 			env: {
 				...process.env,
-				TEST_DATABASE_URL: testDatabaseUrl,
-				TEST_USER_EMAIL: email,
+				TEST_DATABASE_URL: path.join(tempRoot, "auth.sqlite"),
 			},
 		});
 

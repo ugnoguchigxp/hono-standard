@@ -5,7 +5,6 @@ import { parseEnv } from "node:util";
 
 const defaultDatabaseUrl = "data/sqlite.db";
 const urlWithAuthorityPattern = /^[a-z][a-z0-9+.-]*:\/\//i;
-const postgresUrlPattern = /^postgres(?:ql)?:\/\//i;
 const knownTemplateDatabaseDefaults = new Set([
 	"data/sqlite.db",
 	"sqlite.db",
@@ -48,25 +47,6 @@ function runCommand(
 	if (result.status !== 0) {
 		throw new Error(`${command} ${args.join(" ")} failed.`);
 	}
-}
-
-function tryCommand(
-	cwd: string,
-	command: string,
-	args: string[],
-	env = process.env,
-): boolean {
-	const result = spawnSync(command, args, {
-		cwd,
-		env,
-		stdio: "inherit",
-	});
-	if (result.error) return false;
-	return result.status === 0;
-}
-
-function sleep(ms: number): void {
-	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function parseDotenv(text: string): DotenvEntry[] {
@@ -193,53 +173,14 @@ function ensureDependencies(paths: BootstrapPaths): void {
 	runCommand(cwd, "bun", ["install", "--frozen-lockfile"]);
 }
 
-function ensurePostgresService(cwd: string, databaseUrl: string): void {
-	if (!postgresUrlPattern.test(databaseUrl)) return;
-
-	const composePath = path.resolve(cwd, "docker-compose.yml");
-	if (!fs.existsSync(composePath)) return;
-
-	const composeText = fs.readFileSync(composePath, "utf8");
-	if (!/^\s{2}db:/m.test(composeText)) return;
-
-	console.log("starting local PostgreSQL service");
-	if (
-		!tryCommand(cwd, "docker", ["compose", "up", "-d", "db"], {
-			...process.env,
-			COMPOSE_JWT_SECRET:
-				process.env.COMPOSE_JWT_SECRET ??
-				"hono-standard-local-compose-secret-change-before-production",
-		})
-	) {
-		console.warn(
-			"could not start docker compose db; continuing in case PostgreSQL is already running",
-		);
-	}
-}
-
-function runMigrations(cwd: string, databaseUrl: string): void {
-	const env = {
-		...process.env,
-		DATABASE_URL: databaseUrl,
-	};
-	const maxAttempts = postgresUrlPattern.test(databaseUrl) ? 30 : 1;
-
-	for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-		if (tryCommand(cwd, "bun", ["run", "db:migrate"], env)) return;
-		if (attempt === maxAttempts) break;
-		console.log(`waiting for database (${attempt}/${maxAttempts})`);
-		sleep(1000);
-	}
-
-	throw new Error("bun run db:migrate failed.");
-}
-
 export function main(cwd = process.cwd()): void {
 	const paths = resolveBootstrapPaths(cwd);
 	const databaseUrl = ensureEnvFile(cwd);
 	ensureDependencies(paths);
-	ensurePostgresService(cwd, databaseUrl);
-	runMigrations(cwd, databaseUrl);
+	runCommand(cwd, "bun", ["run", "db:migrate"], {
+		...process.env,
+		DATABASE_URL: databaseUrl,
+	});
 	console.log("bootstrap complete");
 }
 

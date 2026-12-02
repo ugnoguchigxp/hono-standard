@@ -1,42 +1,66 @@
-# RAG databaseとHTTPサーバーの運用
+# SQLite RAGとHTTPサーバーの運用
 
 ## 停止
 
-SIGINT / SIGTERMを受けると新しい接続の受付を止め、処理中のHTTPリクエストを待ってからDBの書き込みキューと接続プールを閉じます。期限は10秒で、超過時は接続を強制終了して終了コード1を返します。DockerはBunをPID 1として起動し、Composeの停止猶予は15秒です。
+SIGINT / SIGTERMを受けると新しい接続の受付を止め、処理中のHTTPリクエストを待ちます。完了後にDBの書き込みキューと接続を閉じ、終了コード0で終了します。待機中の追加シグナルは同じ停止処理にまとめます。
+
+受付停止からDB終了までの期限は10秒です。超過や停止失敗は構造化ログの`server_shutdown_failed`に記録し、接続を強制終了して終了コード1を返します。DockerはBunをPID 1として起動し、Composeの停止猶予は15秒です。長時間の処理やストリームを追加する場合はアプリ側の10秒と運用側の猶予を一緒に見直してください。イベントループ自体を塞ぐ同期処理はアプリ内タイマーでも中断できないため、コンテナ側の期限も必要です。
+
+Bunの`server.stop(false)`で処理中のリクエストの完了を待ちます。詳しくは[BunのHTTPサーバー仕様](https://bun.com/docs/runtime/http/server)を参照してください。
 
 ## 生存確認と準備確認
 
 | Endpoint | 200になる条件 | 用途 |
 | --- | --- | --- |
 | `/api/health` | HTTPハンドラーが応答できる | プロセスの生存確認 |
-| `/api/ready` | PostgreSQLへの接続、書き込みトランザクション、RAG必須テーブル、vector・pg_trgm拡張、全SQL migrationの適用を確認できる | トラフィックの受け入れ判断 |
+| `/api/ready` | DBの読み取り、書き込みトランザクションの開始、移行履歴、現在のschemaの表・列とFTS5検索を確認できる | トラフィックの受け入れ判断 |
 
-`/api/ready`は準備不足を503で返し、内部エラーは公開しません。確認用トランザクションは必ずROLLBACKし、同時に来た準備確認は同じプローブを共有します。Docker HEALTHCHECKもこのendpointを使います。
+`/api/ready`は準備不足を503で返し、内部のSQLやファイル名を公開しません。レスポンスは`Cache-Control: no-store`です。DBへのデータ追加は行わず、書き込みロックの確認後にROLLBACKします。移行前、DB終了後、外部プロセスによる書き込みロック中も503になります。書き込みキューの待機は1秒でHTTP応答を打ち切り、並行する準備確認は同じDBプローブを共有します。
+
+Docker HEALTHCHECKは`/api/ready`を使います。Kubernetes等ではlivenessに`/api/health`、readinessに`/api/ready`を指定します。ディスク残量、実データの全件検査、復旧可能性はこの軽量な準備確認の対象外です。ディスク・バックアップ失敗・継続する503を別途監視してください。
 
 ## バックアップ
 
-PostgreSQL client toolsをインストールした環境でcustom formatの論理バックアップを作成します。source、fragment、conversation、message、artifact、検索index、extension定義も対象です。Markdown原本を別管理している場合も、会話と設定を含むDBを独立して保全してください。出力先は新規ファイルに限り、`pg_restore --list`に通ったファイルだけを権限600で確定します。
+稼働中のSQLite本体だけをコピーすると、WAL内のコミット済みデータを取りこぼす可能性があります。`db:backup`は[SQLiteのVACUUM INTO](https://www.sqlite.org/lang_vacuum.html)で一貫したスナップショットを作ります。元DBは変更しません。
+
+スナップショットには検索インデックス、会話、生成物、設定が含まれます。Markdown原本と添付ファイルは`CONTENT_ROOT`を別途バックアップします。
+
+プロジェクトルートで実行します。`DATABASE_URL`の既定値は`./data/sqlite.db`です。
 
 ```bash
-DATABASE_URL=postgres://... bun run db:backup backups/2026-09-06.dump
-bun run db:verify-backup backups/2026-09-06.dump
+bun run db:backup backups/2026-09-06.sqlite
+bun run db:verify-backup backups/2026-09-06.sqlite
 ```
 
-定期バックアップはDBと別の障害領域へ暗号化して保管し、ジョブ失敗を監視してください。保持期間と頻度はRPOに合わせます。大規模DBではWAL archivingとpoint-in-time recoveryも併用します。
+作成後に`integrity_check`と`foreign_key_check`を実行し、サイズとSHA-256をJSONで出力します。出力ファイルは新規作成限定です。既存ファイルやSQLiteのsidecarがある出力先は拒否します。作成途中のファイルは同じファイルシステム内の非公開ディレクトリに置き、検査成功後に公開するため、失敗したバックアップを完成品として残しません。完了ファイルは権限600、新規ディレクトリは700です。既存ディレクトリの権限は変更しません。
 
-## 復元
-
-誤上書きを避けるため、復元先URLと確認フラグの両方が必要です。先に空の検証用databaseを作り、そこで復元、migration、readiness、代表データ、ログインを確認してから接続先を切り替えます。
+DockerではアプリのUIDで実行します。
 
 ```bash
-RESTORE_DATABASE_URL=postgres://.../hono_standard_restore \
-  ALLOW_DB_RESTORE=1 bun run db:restore backups/2026-09-06.dump
-DATABASE_URL=postgres://.../hono_standard_restore bun run db:migrate
-DATABASE_URL=postgres://.../hono_standard_restore bun run start
-curl --fail http://127.0.0.1:5173/api/ready
+docker compose exec app bun run db:backup /data/backups/2026-09-06.sqlite
+docker compose cp app:/data/backups/2026-09-06.sqlite ./backups/2026-09-06.sqlite
+bun run db:verify-backup backups/2026-09-06.sqlite
 ```
 
-`db:restore`は`pg_restore --clean --if-exists --exit-on-error`を使うため、復元先の既存objectを変更します。本番URLを直接指定せず、切り替え前後の復旧時点と照合結果を記録してください。
+バックアップにも利用者情報が含まれます。DBとは別の障害領域へ暗号化して保管し、SHA-256も別途記録してください。バックアップ頻度と保持期間は許容するデータ損失（RPO）に合わせて設定し、定期ジョブの失敗を監視します。`backups/`はGitとDocker build contextから除外されます。
+
+## 復元と切り戻し
+
+1. 対象アプリを停止し、利用するバックアップのSHA-256を保管時の値と照合します。
+2. `db:verify-backup`を実行します。DB本体・WAL・SHMがある稼働DBを復元元に指定せず、完成したスナップショットを使用します。
+3. **新しいファイル名**へ復元します。稼働DBへの上書きはできません。
+4. 復元したDBを`DATABASE_URL`に指定して移行を適用し、同じ設定でアプリを起動します。
+5. `/api/ready`、アプリの代表データ、認証を含む構成ではログインと保護画面を確認してからトラフィックを戻します。
+
+```bash
+bun run db:restore backups/2026-09-06.sqlite data/restored-2026-09-06.sqlite
+DATABASE_URL=./data/restored-2026-09-06.sqlite bun run db:migrate
+DATABASE_URL=./data/restored-2026-09-06.sqlite bun run start
+```
+
+Dockerでは`DATABASE_URL`を新しい`/data/...`のパスへ変更します。復元ファイルの所有者をアプリUIDに合わせてください。元DBとsidecarは切り戻し確認が完了するまで保持します。切り戻す場合もアプリを停止してから旧`DATABASE_URL`へ戻します。復元後に新しい書き込みが発生した場合は、その差分を失わない移行方法を決めてから切り戻します。
+
+実行時間、復元時点、データ照合の結果を記録し、要求する復旧時間（RTO）に収まるか確認してください。自動テストでは、未チェックポイントのコミット済みWALが復元され、未コミット・取得後の更新は含まれず、復元後に書き込みと外部キー制約が機能することを確認します。環境固有の容量・権限・保管先も含めた復旧訓練は、運用環境で別途実施します。
 
 ## ブラウザーと負荷の検証
 
@@ -46,4 +70,4 @@ bun run verify:e2e
 bun run verify:load --requests 200 --concurrency 8 --runs 3 --max-p95-ms 500 --output /tmp/load-check.json
 ```
 
-E2Eは3ブラウザーとモバイル2構成で、認証、複数タブのrefresh排他、Dialog/Drawer/Tabsのkeyboard操作、狭いviewportの横溢れを確認します。負荷検証の既定値はローカル回帰用です。本番SLOは対象環境と実データ量で別に定義してください。
+E2EはChromium、Firefox、WebKit、モバイルのPixel 5とiPhone 13の5構成で、認証、SQLiteに取り込んだMarkdownの全文検索とベクトル検索、チャット履歴と生成物、設定の保存を確認します。埋め込みと回答はテスト用の応答を使います。負荷検証は一時SQLiteを使用します。単一クライアントの既定負荷では、HTTPのレート制限により429を記録する場合があります。

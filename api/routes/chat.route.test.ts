@@ -27,20 +27,29 @@ function queryChain(rows: unknown[]) {
 function createDb(options: {
 	selectResults: unknown[][];
 	conversationResults: Array<object | null>;
+	deletedConversation?: { id: string };
 }) {
 	const selectResults = [...options.selectResults];
 	const conversationResults = [...options.conversationResults];
-	const deleteWhere = vi.fn().mockResolvedValue(undefined);
+	const deleteWhere = vi.fn(() => ({
+		returning: () => ({ get: () => options.deletedConversation }),
+	}));
+	const writer = { delete: vi.fn(() => ({ where: deleteWhere })) };
 	return {
-		select: vi.fn(() => queryChain(selectResults.shift() ?? [])),
-		query: {
-			conversations: {
-				findFirst: vi.fn(() =>
-					Promise.resolve(conversationResults.shift() ?? null),
-				),
+		read: {
+			select: vi.fn(() => queryChain(selectResults.shift() ?? [])),
+			query: {
+				conversations: {
+					findFirst: vi.fn(() =>
+						Promise.resolve(conversationResults.shift() ?? null),
+					),
+				},
 			},
 		},
-		delete: vi.fn(() => ({ where: deleteWhere })),
+		write: {
+			execute: (operation: (db: typeof writer) => unknown) =>
+				Promise.resolve(operation(writer)),
+		},
 		deleteWhere,
 	};
 }
@@ -131,7 +140,7 @@ describe("chat route", () => {
 	it("returns 404 for inaccessible conversation resources", async () => {
 		const db = createDb({
 			selectResults: [],
-			conversationResults: [null, null, null],
+			conversationResults: [null, null],
 		});
 		const app = createApp(db, { run: vi.fn() });
 
@@ -154,7 +163,8 @@ describe("chat route", () => {
 	it("deletes an owned conversation and executes regular chat", async () => {
 		const db = createDb({
 			selectResults: [],
-			conversationResults: [{ id: conversationId }],
+			conversationResults: [],
+			deletedConversation: { id: conversationId },
 		});
 		const result = {
 			id: "message-1",

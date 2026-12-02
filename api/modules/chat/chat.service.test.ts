@@ -1,42 +1,48 @@
 import { describe, expect, it, vi } from "vitest";
-import { conversations, messages, retrievalLogs } from "../../db/schema";
+import { conversations, retrievalLogs } from "../../db/schema";
 import { ChatService } from "./chat.service";
 
 const createDbMock = () => {
 	const inserted: Array<{ table: unknown; values: unknown }> = [];
 	let messageIndex = 0;
 
-	const db = {
+	const tx = {
 		query: {
 			conversations: {
-				findFirst: vi.fn(),
+				findFirst: vi.fn(() => ({ sync: () => null })),
 			},
 		},
 		insert: vi.fn((table: unknown) => ({
 			values: vi.fn((values: unknown) => {
 				inserted.push({ table, values });
 				return {
-					returning: vi.fn(async () => {
-						if (table === conversations) {
-							return [{ id: "conversation-1" }];
-						}
-						if (table === messages) {
-							messageIndex += 1;
-							return [{ id: `message-${messageIndex}` }];
-						}
-						return [];
+					returning: () => ({
+						get: () => ({
+							id: table === conversations
+								? "conversation-1"
+								: `message-${++messageIndex}`,
+						}),
 					}),
+					run: vi.fn(),
 				};
 			}),
 		})),
 		update: vi.fn(() => ({
-			set: vi.fn(() => ({
-				where: vi.fn(async () => undefined),
-			})),
+			set: () => ({
+				where: () => ({ run: vi.fn() }),
+			}),
 		})),
 	};
+	const db = {
+		read: { query: tx.query },
+		write: {
+			execute: (operation: (db: {
+				transaction: (write: (transaction: typeof tx) => unknown) => unknown;
+			}) => unknown) => Promise.resolve(operation({ transaction: (write) => write(tx) })),
+		},
+	};
 
-	return { db, inserted };
+	return { db, inserted, tx };
 };
 
 describe("ChatService", () => {
@@ -72,8 +78,7 @@ describe("ChatService", () => {
 	});
 
 	it("rejects an existing conversation id outside the authenticated user's scope", async () => {
-		const { db } = createDbMock();
-		db.query.conversations.findFirst.mockResolvedValue(null);
+		const { db, tx } = createDbMock();
 		const llmProvider = {
 			chatCompletion: vi.fn().mockResolvedValue({
 				id: "decision-1",
@@ -95,6 +100,6 @@ describe("ChatService", () => {
 		).rejects.toThrow("Conversation not found.");
 
 		expect(llmProvider.chatCompletion).not.toHaveBeenCalled();
-		expect(db.insert).not.toHaveBeenCalledWith(conversations);
+		expect(tx.insert).not.toHaveBeenCalledWith(conversations);
 	});
 });

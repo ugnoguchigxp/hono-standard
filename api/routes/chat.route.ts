@@ -1,11 +1,10 @@
 import { zValidator } from "@hono/zod-validator";
-import { and, desc, eq } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { chatRequestSchema } from "../../shared/schemas/rag.schema";
-import type * as schema from "../db/schema";
+import type { AppDatabaseClient } from "../db";
 import {
 	artifacts,
 	conversations,
@@ -32,7 +31,7 @@ const ConversationParamSchema = z.object({
 });
 
 type ChatRouteDeps = {
-	db: NodePgDatabase<typeof schema>;
+	db: AppDatabaseClient;
 	llmProvider: LlmProvider;
 	evidenceCollector: SearchEvidenceCollector;
 	settingsRepository?: SettingsRepository;
@@ -56,7 +55,7 @@ export function createChatRoute(deps: ChatRouteDeps) {
 			async (c) => {
 				const authUser = getAuthContextUser(c);
 				const { limit } = c.req.valid("query");
-				const rows = await deps.db
+				const rows = await deps.db.read
 					.select({
 						id: conversations.id,
 						title: conversations.title,
@@ -78,7 +77,7 @@ export function createChatRoute(deps: ChatRouteDeps) {
 				const authUser = getAuthContextUser(c);
 				const { conversationId } = c.req.valid("param");
 				const existingConversation =
-					await deps.db.query.conversations.findFirst({
+					await deps.db.read.query.conversations.findFirst({
 						where: and(
 							eq(conversations.id, conversationId),
 							eq(conversations.userId, authUser.userId),
@@ -90,7 +89,7 @@ export function createChatRoute(deps: ChatRouteDeps) {
 				}
 
 				const [messageRows, artifactRows] = await Promise.all([
-					deps.db
+					deps.db.read
 						.select({
 							id: messages.id,
 							role: messages.role,
@@ -100,8 +99,8 @@ export function createChatRoute(deps: ChatRouteDeps) {
 						})
 						.from(messages)
 						.where(eq(messages.conversationId, conversationId))
-						.orderBy(messages.createdAt),
-					deps.db
+						.orderBy(messages.createdAt, sql`${messages}.rowid`),
+					deps.db.read
 						.select({
 							id: artifacts.id,
 							messageId: artifacts.messageId,
@@ -143,7 +142,7 @@ export function createChatRoute(deps: ChatRouteDeps) {
 				const { conversationId } = c.req.valid("param");
 				const { limit } = c.req.valid("query");
 				const existingConversation =
-					await deps.db.query.conversations.findFirst({
+					await deps.db.read.query.conversations.findFirst({
 						where: and(
 							eq(conversations.id, conversationId),
 							eq(conversations.userId, authUser.userId),
@@ -153,7 +152,7 @@ export function createChatRoute(deps: ChatRouteDeps) {
 				if (!existingConversation) {
 					return c.json({ message: "Conversation not found" }, 404);
 				}
-				const rows = await deps.db
+				const rows = await deps.db.read
 					.select({
 						id: retrievalLogs.id,
 						messageId: retrievalLogs.messageId,
@@ -176,26 +175,21 @@ export function createChatRoute(deps: ChatRouteDeps) {
 			async (c) => {
 				const authUser = getAuthContextUser(c);
 				const { conversationId } = c.req.valid("param");
-				const existingConversation =
-					await deps.db.query.conversations.findFirst({
-						where: and(
-							eq(conversations.id, conversationId),
-							eq(conversations.userId, authUser.userId),
-						),
-						columns: { id: true },
-					});
-				if (!existingConversation) {
+				const deleted = await deps.db.write.execute((db) =>
+					db
+						.delete(conversations)
+						.where(
+							and(
+								eq(conversations.id, conversationId),
+								eq(conversations.userId, authUser.userId),
+							),
+						)
+						.returning({ id: conversations.id })
+						.get(),
+				);
+				if (!deleted) {
 					return c.json({ message: "Conversation not found" }, 404);
 				}
-
-				await deps.db
-					.delete(conversations)
-					.where(
-						and(
-							eq(conversations.id, conversationId),
-							eq(conversations.userId, authUser.userId),
-						),
-					);
 
 				return c.json({ ok: true });
 			},

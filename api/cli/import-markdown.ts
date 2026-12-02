@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { connectDb, createDbConnection } from "../db";
+import { createDbRuntime } from "../db";
 import { importMarkdownDirectory } from "../modules/sources/markdown-importer.service";
 import { SourceRepository } from "../modules/sources/source.repository";
 import { createAzureOpenAiProviderFromAppEnv } from "../providers/azureOpenAiProviderFactory";
@@ -17,10 +17,10 @@ class UnconfiguredEmbeddingProvider implements EmbeddingProvider {
 
 async function main() {
 	const env = readAppEnv();
-	const dbConnection = createDbConnection(env.databaseUrl);
+	const dbRuntime = createDbRuntime(env);
 
 	try {
-		await connectDb(dbConnection.pgClient);
+		await dbRuntime.checkReady();
 		await mkdir(path.resolve(env.contentRoot, "pages"), { recursive: true });
 
 		let embeddingProvider: EmbeddingProvider;
@@ -35,7 +35,7 @@ async function main() {
 		}
 
 		const sourceRepository = new SourceRepository(
-			dbConnection.db,
+			dbRuntime.client,
 			embeddingProvider,
 		);
 		const result = await importMarkdownDirectory({
@@ -55,9 +55,7 @@ async function main() {
 			),
 		);
 	} finally {
-		if ("end" in dbConnection.pgClient) {
-			await dbConnection.pgClient.end();
-		}
+		await dbRuntime.close();
 	}
 }
 

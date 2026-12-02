@@ -31,7 +31,7 @@ Thumbs.db
 # Drizzle / DB
 /drizzle/*
 !/drizzle/*.sql
-/drizzle/meta/
+!/drizzle/meta/
 .db-data/
 
 # coverage

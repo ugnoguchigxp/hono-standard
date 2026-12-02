@@ -1,9 +1,17 @@
-import { spawnSync } from "node:child_process";
 import type { SpawnSyncReturns } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+const tempRoots: string[] = [];
+
+function makeTempRoot(): string {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hono-standard-cli-"));
+	tempRoots.push(tempRoot);
+	return tempRoot;
+}
 
 function makeCliEnv(databaseUrl: string): NodeJS.ProcessEnv {
 	return {
@@ -24,7 +32,7 @@ function runBunScript(
 	databaseUrl: string,
 	input?: string,
 ): SpawnSyncReturns<string> {
-	return spawnSync("bun", args, {
+	return spawnSync("bun", ["--no-env-file", ...args], {
 		cwd: process.cwd(),
 		env: makeCliEnv(databaseUrl),
 		input,
@@ -46,27 +54,37 @@ function parseLastJsonObject(stdout: string): unknown {
 	return JSON.parse(stdout.slice(jsonStart));
 }
 
-describeWithDatabase("CLI contract", () => {
-	const databaseUrl = testDatabaseUrl ?? "";
+afterEach(() => {
+	for (const tempRoot of tempRoots.splice(0)) {
+		fs.rmSync(tempRoot, { recursive: true, force: true });
+	}
+});
 
-	it("applies PostgreSQL migrations and reports idempotent re-runs", () => {
+describe("CLI contract", () => {
+	it("applies SQLite migrations and reports idempotent re-runs", () => {
+		const databaseUrl = path.join(makeTempRoot(), "data", "sqlite.db");
+
 		const firstRun = runBunScript(["api/cli/migrate.ts"], databaseUrl);
 		expectSuccess(firstRun);
 		expect(parseLastJsonObject(firstRun.stdout)).toMatchObject({
 			ok: true,
+			total: 3,
+			applied: 3,
+			skipped: 0,
 		});
 
 		const secondRun = runBunScript(["api/cli/migrate.ts"], databaseUrl);
 		expectSuccess(secondRun);
 		expect(parseLastJsonObject(secondRun.stdout)).toMatchObject({
 			ok: true,
-			total: 4,
+			total: 3,
 			applied: 0,
-			skipped: 4,
+			skipped: 3,
 		});
 	});
 
 	it("creates an admin user from stdin after migrations", () => {
+		const databaseUrl = path.join(makeTempRoot(), "data", "sqlite.db");
 		expectSuccess(runBunScript(["api/cli/migrate.ts"], databaseUrl));
 
 		const result = runBunScript(

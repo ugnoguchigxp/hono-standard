@@ -34,7 +34,7 @@ export default defineConfig({
 				"api/app/hono.ts",
 				"api/cli/**",
 				"api/types/**",
-				// Infrastructure adapters are exercised by the PostgreSQL-backed E2E suite
+				// Infrastructure adapters are exercised by the SQLite-backed E2E suite
 				// or provider contract tests. The 95% unit gate covers the application core.
 				"api/db/migrate.ts",
 				"api/db/schema.ts",
@@ -51,7 +51,7 @@ export default defineConfig({
 				"api/providers/BraveSearchProvider.ts",
 				"api/providers/ExaSearchProvider.ts",
 				// DB-, provider-, and HTTP-bound orchestration is verified by repository/route
-				// contract tests and the PostgreSQL-backed RAG E2E workflow.
+				// contract tests and the SQLite-backed RAG E2E workflow.
 				"api/middleware/**",
 				"api/modules/auth/auth.service.ts",
 				"api/modules/chat/chat.service.ts",

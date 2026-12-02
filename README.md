@@ -3,11 +3,11 @@
 [![Bun](https://img.shields.io/badge/Bun-%23000000.svg?style=for-the-badge&logo=bun&logoColor=white)](https://bun.sh/)
 [![Hono](https://img.shields.io/badge/Hono-%23E36022.svg?style=for-the-badge&logo=hono&logoColor=white)](https://hono.dev/)
 [![React](https://img.shields.io/badge/React-%2320232a.svg?style=for-the-badge&logo=react&logoColor=%2361DAFB)](https://react.dev/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-%23316192.svg?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-%23003B57.svg?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-%23007ACC.svg?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE.md)
 
-Hono backend と React + Vite frontend を同一 origin で動かす、RAG app template です。PostgreSQL + pgvector + Drizzle のユーザー認証、Markdown ingestion、hybrid retrieval、chat endpoint、React Router ベースの画面、コンポーネント showcase を含みます。
+Hono backend と React + Vite frontend を同一 origin で動かす、RAG app template です。Bun 内蔵の SQLite と Drizzle を使うユーザー認証、Markdown ingestion、hybrid retrieval、chat endpoint、React Router ベースの画面、コンポーネント showcase を含みます。
 
 ## 構成
 
@@ -39,15 +39,13 @@ Hono backend と React + Vite frontend を同一 origin で動かす、RAG app t
 | --- | --- |
 | Bun 1.4.5 | package manager、runtime、scripts |
 | Node.js | 開発・検証用。22.22.2 以降の 22 系、または 24.15.0 以降の 24 系 |
-| Docker | local PostgreSQL を使う場合 |
-| PostgreSQL + pgvector | auth user / refresh token / RAG source storage |
+| Docker | Compose で動かす場合 |
 
 ## セットアップ
 
 ```bash
 bun install
 cp .env.example .env
-docker compose up -d db
 bun run db:migrate
 bun run auth:create-admin -- --email admin@example.com --name "Admin User"
 bun run import:markdown
@@ -60,6 +58,8 @@ bun run dev
 printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.com --name "Admin User" --password-stdin
 ```
 
+取り込む Markdown は `wiki-knowledge/pages/<category>/` に配置します。SQLiteファイルはマイグレーション時に作成されます。
+
 開発サーバーは `http://localhost:5173` で起動します。Vite dev server が frontend を配信し、`/api/*` は Hono に渡されます。
 
 ## 環境変数
@@ -69,7 +69,7 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 | Variable | Required | Description | Default |
 | --- | --- | --- | --- |
 | `NODE_ENV` | no | `development` / `test` / `production` | `development` |
-| `DATABASE_URL` | no | PostgreSQL connection string | `postgres://postgres:postgres@localhost:5432/hono_standard` |
+| `DATABASE_URL` | no | SQLite database file path | `data/sqlite.db` |
 | `CONTENT_ROOT` | no | Markdown source root。`pages/<category>/*.md` を index する | `./wiki-knowledge` |
 | `AZURE_OPENAI_ENDPOINT` | chat/embedding yes | Azure OpenAI endpoint | none |
 | `AZURE_OPENAI_API_KEY` | chat/embedding yes | Azure OpenAI API key | none |
@@ -96,10 +96,10 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 | `bun run import:markdown` | `CONTENT_ROOT/pages/**.md` を source index に取り込む |
 | `bun run db:migrate` | `drizzle/*.sql` を順番に適用 |
 | `bun run db:generate` | Drizzle migration 生成 |
-| `bun run db:migrate:drizzle` | drizzle-kit migration。`DATABASE_URL` は process env または `.env` から読む |
-| `bun run db:backup -- <new-file>` | `pg_dump` custom formatでバックアップを作成・検証 |
-| `bun run db:verify-backup -- <file>` | `pg_restore --list`でバックアップを検証 |
-| `bun run db:restore -- <file>` | 明示した別URLへバックアップを復元 |
+| `bun run db:migrate:drizzle` | `db:migrate` の別名 |
+| `bun run db:backup -- <new-file>` | SQLite の一貫したスナップショットを作成・検証 |
+| `bun run db:verify-backup -- <file>` | SQLite の整合性と外部キー制約を検証 |
+| `bun run db:restore -- <file> <new-db-file>` | 新しい SQLite ファイルに復元 |
 | `bun run verify:load` | 認証付きread/refresh workloadの回帰確認 |
 | `bun run typecheck` | TypeScript check |
 | `bun run lint` | Biome lint |
@@ -117,7 +117,7 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | health check |
-| `GET` | `/api/ready` | PostgreSQL、RAG schema、extension、migrationのreadiness check |
+| `GET` | `/api/ready` | SQLite の書き込み、RAG schema、FTS5、migration の readiness check |
 | `POST` | `/api/auth/login` | email/password login。httpOnly cookie を設定 |
 | `POST` | `/api/auth/refresh` | refresh token rotation |
 | `POST` | `/api/auth/logout` | refresh token revoke と cookie clear |
@@ -136,12 +136,13 @@ API request / response の共有 schema は `shared/schemas/` に置きます。
 
 ```bash
 bun run build
+NODE_ENV=production bun run db:migrate
 NODE_ENV=production bun run start
 ```
 
 production では `JWT_SECRET` を必ず強いランダム値に変更してください。未設定または dev default のままの場合、アプリは起動時に失敗します。HTTPS で公開する場合は `APP_URL=https://...` とし、必要に応じて `AUTH_COOKIE_SECURE=true`、`SECURITY_HEADERS_MODE=https` を明示します。
 
-`COMPOSE_JWT_SECRET='<32+ random chars>' docker compose up --build`でPostgreSQLとappを起動できます。DBのhealthcheck成功後にmigrationを適用し、appのDocker HEALTHCHECKは`/api/ready`を確認します。停止、readiness、バックアップ、復元の手順は[`docs/operations.md`](docs/operations.md)を参照してください。
+`COMPOSE_JWT_SECRET='<32+ random chars>' docker compose up --build`でアプリを起動できます。SQLite は `./data/sqlite.db`、Markdown は `./data/wiki-knowledge` に保存します。起動時にマイグレーションを適用し、Docker HEALTHCHECK が `/api/ready` を確認します。停止、readiness、バックアップ、復元の手順は[`docs/operations.md`](docs/operations.md)を参照してください。
 
 ## 品質ゲート
 
@@ -157,9 +158,11 @@ Delivery の必須 Gate、リスクに応じて追加する mutation / performan
 
 ## RAG Notes
 
-- この branch は `variant/rag` です。RAG の基本機能は `api/` に配置し、frontend/backend 共通 request schema は `shared/schemas/rag.schema.ts` にあります。
+- このブランチは SQLite 版の `RAG/sqlite` です。RAG の基本機能は `api/` に配置し、frontend/backend 共通 request schema は `shared/schemas/rag.schema.ts` にあります。
 - 認証は optional UI として残しています。Home と Showcase は未ログインでも表示されます。
 - `/api/sources/*`, `/api/search`, `/api/chat` は login が必要です。
 - `CONTENT_ROOT/pages/<category>/*.md` を `bun run import:markdown` または `/api/sources/reindex` で index します。
+- 全文検索は FTS5 と日本語の部分一致を組み合わせます。ベクトル検索はカテゴリで絞り込んだ埋め込みに対してコサイン類似度を計算します。検索コストは候補数に比例するため、ローカル利用や小規模な文書集合を想定しています。
 - Azure OpenAI が未設定でも全文検索 API は動きます。embedding と chat response には Azure OpenAI の設定が必要です。
-- clone 後は `package.json` の name / description、README、`.env.example`、DB 名、cookie/CORS/security 設定を利用先に合わせて見直してください。
+- 既存の SQLite 版の認証 DB には RAG のテーブルを追加できます。PostgreSQL 版から文書を利用する場合は、Markdown 原本を SQLite 版で再取り込みしてください。
+- clone 後は `package.json` の name / description、README、`.env.example`、DB ファイルのパス、cookie/CORS/security 設定を利用先に合わせて見直してください。

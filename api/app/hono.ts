@@ -173,7 +173,7 @@ async function createRuntime(): Promise<AppRuntime> {
 		);
 	}
 
-	const sourceRepository = new SourceRepository(dbRuntime.db, provider);
+	const sourceRepository = new SourceRepository(dbRuntime.client, provider);
 	const retriever = new SourceRetriever(sourceRepository, provider);
 	const configuredWebSearch = createConfiguredWebSearchProvider(env);
 	const evidenceCollector = new SearchEvidenceCollector({
@@ -181,7 +181,7 @@ async function createRuntime(): Promise<AppRuntime> {
 		webSearchProvider: configuredWebSearch.provider,
 	});
 	const authService = new AuthService(dbRuntime.client, env);
-	const settingsRepository = new SettingsRepository(dbRuntime.db);
+	const settingsRepository = new SettingsRepository(dbRuntime.client);
 
 	const agenticLogger = createAgenticLogger(env.openAiAgenticSearchDebug);
 	const agenticDisabledReason = !env.openAiApiKey
@@ -585,7 +585,7 @@ app.route(
 app.route(
 	"/api/chat",
 	createChatRoute({
-		db: runtime.dbRuntime.db,
+		db: runtime.dbRuntime.client,
 		llmProvider: runtime.llmProvider,
 		evidenceCollector: runtime.evidenceCollector,
 		settingsRepository: runtime.settingsRepository,
@@ -594,7 +594,7 @@ app.route(
 app.route(
 	"/api/artifacts",
 	createArtifactsRoute({
-		db: runtime.dbRuntime.db,
+		db: runtime.dbRuntime.client,
 	}),
 );
 

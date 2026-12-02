@@ -29,6 +29,7 @@
 | `variant/postgres` | 通常の Web app 向け。PostgreSQL を既定にする。 |
 | `variant/pgvector` | RAG、embedding、AI 検索向け。PostgreSQL + pgvector を既定にする。 |
 | `variant/rag` | Markdown ingestion、hybrid retrieval、chat、artifacts、agentic search、admin auth を含む RAG app template。 |
+| `RAG/sqlite` | RAG app template の SQLite 版。FTS5 とコサイン類似度で検索する。 |
 | `variant/turso` | Turso/libSQL を既定にする。local file DB fallback と remote Turso 接続を扱う。 |
 | `variant/cloudflare` | Cloudflare Workers / D1 / KV / R2 など edge deploy 前提。Bun server 前提と分ける。 |
 

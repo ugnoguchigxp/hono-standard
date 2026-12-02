@@ -284,24 +284,31 @@ describe("artifacts route", () => {
 			createdAt: new Date(),
 			updatedAt: new Date(),
 		};
-		const queues: unknown[][] = [
-			[artifact],
-			[artifact],
-			[],
-			[{ id: artifactId, version: 1, metadata: { source: "test" } }],
-		];
-		const select = vi.fn(() => selectChain(queues.shift() ?? []));
-		const returning = vi.fn().mockResolvedValue([{ ...artifact, version: 2 }]);
+		const queues = [[artifact], [artifact], []];
+		const read = { select: vi.fn(() => selectChain(queues.shift() ?? [])) };
+		const getUpdated = vi.fn().mockReturnValueOnce({
+			...artifact,
+			title: "Next",
+			content: { ok: true },
+			version: 2,
+		});
 		const updateChain = {
 			set: vi.fn(),
 			where: vi.fn(),
-			returning,
+			returning: vi.fn(() => ({ get: getUpdated })),
 		};
 		updateChain.set.mockReturnValue(updateChain);
 		updateChain.where.mockReturnValue(updateChain);
-		const db = {
-			select,
+		const writer = {
+			select: () => selectChain([]),
 			update: vi.fn(() => updateChain),
+		};
+		const db = {
+			read,
+			write: {
+				execute: (operation: (db: typeof writer) => unknown) =>
+					Promise.resolve(operation(writer)),
+			},
 		};
 		const app = authenticated(createArtifactsRoute({ db: db as never }));
 
@@ -318,15 +325,23 @@ describe("artifacts route", () => {
 			jsonRequest("PUT", { title: "Next", content: { ok: true } }),
 		);
 		expect(update.status).toBe(200);
+		expect(await update.json()).toMatchObject({
+			title: "Next",
+			content: { ok: true },
+			version: 2,
+			metadata: { source: "test" },
+		});
 		expect(updateChain.set).toHaveBeenCalledWith(
 			expect.objectContaining({
 				title: "Next",
 				content: { ok: true },
-				version: 2,
-				metadata: { source: "test" },
+				version: expect.anything(),
+				metadata: undefined,
 				updatedAt: expect.any(Date),
 			}),
 		);
+		expect((await app.request(`/${artifactId}`, jsonRequest("PUT", { content: "missing" }))).status)
+			.toBe(404);
 		expect(
 			(
 				await app.request(

@@ -1,4 +1,6 @@
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createLoadWorkloads } from "./load-workloads";
 
 export type LoadWorkload = {
@@ -38,13 +40,14 @@ const requests = integer("--requests", 200, 10_000);
 const concurrency = integer("--concurrency", 8, 64);
 const runs = integer("--runs", 3, 10);
 const maxP95Ms = integer("--max-p95-ms", 500, 60_000);
-if (!process.env.DATABASE_URL) {
-	throw new Error("DATABASE_URL is required for the PostgreSQL load check");
-}
+const directory = mkdtempSync(path.join(tmpdir(), "hono-load-"));
 Object.assign(process.env, {
 	NODE_ENV: "production",
 	HOST: "127.0.0.1",
 	PORT: "5173",
+	DATABASE_URL: path.join(directory, "load.sqlite"),
+	CONTENT_ROOT: path.join(directory, "wiki"),
+	WIKI_STORAGE_BACKEND: "local",
 	JWT_SECRET: "hono-standard-isolated-load-check-secret-2026",
 	APP_URL: "http://127.0.0.1",
 	CORS_ORIGINS: "http://127.0.0.1",
@@ -143,4 +146,5 @@ try {
 } finally {
 	await server.stop(false);
 	await runtime.dbRuntime.close();
+	rmSync(directory, { recursive: true, force: true });
 }

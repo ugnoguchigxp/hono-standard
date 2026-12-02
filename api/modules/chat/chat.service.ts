@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type * as schema from "../../db/schema";
+import type { AppDatabase, AppDatabaseClient } from "../../db";
 import {
 	artifacts,
 	conversations,
@@ -40,7 +39,7 @@ export type ChatResult = {
 };
 
 type ChatServiceDeps = {
-	db: NodePgDatabase<typeof schema>;
+	db: AppDatabaseClient;
 	llmProvider: LlmProvider;
 	evidenceCollector: SearchEvidenceCollector;
 	settingsRepository?: Pick<SettingsRepository, "getSystemContextForUser">;
@@ -114,35 +113,21 @@ function conversationTitleFromQuery(query: string): string {
 export class ChatService {
 	constructor(private readonly deps: ChatServiceDeps) {}
 
-	private async findOwnedConversation(
+	private requireOwnedConversation(
+		db: Pick<AppDatabase, "query">,
 		conversationId: string,
 		userId: string,
-	): Promise<{ id: string } | null> {
-		const existing = await this.deps.db.query.conversations.findFirst({
-			where: and(
-				eq(conversations.id, conversationId),
-				eq(conversations.userId, userId),
-			),
-			columns: { id: true },
-		});
-		return existing ?? null;
-	}
-
-	private async ensureConversation(
-		conversationId: string | undefined,
-		userId: string,
-		query: string,
-	): Promise<string> {
-		if (conversationId) return conversationId;
-		const [inserted] = await this.deps.db
-			.insert(conversations)
-			.values({
-				userId,
-				title: conversationTitleFromQuery(query),
-				metadata: {},
+	): void {
+		const existing = db.query.conversations
+			.findFirst({
+				where: and(
+					eq(conversations.id, conversationId),
+					eq(conversations.userId, userId),
+				),
+				columns: { id: true },
 			})
-			.returning({ id: conversations.id });
-		return inserted.id;
+			.sync();
+		if (!existing) throw new HttpError(404, "Conversation not found.");
 	}
 
 	private async decideSearch(
@@ -181,14 +166,12 @@ export class ChatService {
 		const lastUserMessage =
 			[...request.messages].reverse().find((message) => message.role === "user")
 				?.content ?? "";
-		if (
-			request.conversationId &&
-			!(await this.findOwnedConversation(
+		if (request.conversationId) {
+			this.requireOwnedConversation(
+				this.deps.db.read,
 				request.conversationId,
 				request.userId,
-			))
-		) {
-			throw new HttpError(404, "Conversation not found.");
+			);
 		}
 		const topK = request.topK ?? 8;
 		const category = request.category?.trim() || undefined;
@@ -235,96 +218,129 @@ export class ChatService {
 		const retrieved = evidence?.retrieved ?? [];
 		const citations = evidence?.citations ?? [];
 
-		const conversationId = await this.ensureConversation(
-			request.conversationId,
-			request.userId,
-			lastUserMessage,
+		const conversationId = await this.deps.db.write.execute((db) =>
+			db.transaction(
+				(tx) => {
+					if (request.conversationId) {
+						this.requireOwnedConversation(
+							tx,
+							request.conversationId,
+							request.userId,
+						);
+					}
+					const conversationId =
+						request.conversationId ??
+						tx
+							.insert(conversations)
+							.values({
+								userId: request.userId,
+								title: conversationTitleFromQuery(lastUserMessage),
+								metadata: {},
+							})
+							.returning({ id: conversations.id })
+							.get().id;
+
+					let userMessageId: string = randomUUID();
+					if (lastUserMessage.trim()) {
+						const userMessage = tx
+							.insert(messageTable)
+							.values({
+								conversationId,
+								role: "user",
+								content: lastUserMessage,
+								metadata: {},
+							})
+							.returning({ id: messageTable.id })
+							.get();
+						userMessageId = userMessage.id;
+					}
+
+					const assistantMessage = tx
+						.insert(messageTable)
+						.values({
+							conversationId,
+							role: "assistant",
+							content: extracted.cleanText,
+							metadata: { citations },
+						})
+						.returning({ id: messageTable.id })
+						.get();
+
+					if (extracted.artifacts.length > 0) {
+						tx.insert(artifacts)
+							.values(
+								extracted.artifacts.map((artifact) => ({
+									id: artifact.id,
+									conversationId,
+									messageId: assistantMessage.id,
+									type: artifact.type,
+									title: artifact.title ?? null,
+									content: artifact.content as Record<string, unknown>,
+									version: artifact.version,
+									metadata: artifact.metadata,
+								})),
+							)
+							.run();
+					}
+
+					tx.insert(retrievalLogs)
+						.values({
+							conversationId,
+							messageId: assistantMessage.id,
+							query: lastUserMessage,
+							fragmentIds: retrieved.map((item) => item.id),
+							scores: {
+								selected: retrieved.map((item) => ({
+									id: item.id,
+									combinedScore: item.combinedScore,
+									vectorScore: item.vectorScore,
+									textScore: item.textScore,
+									trigramScore: item.trigramScore,
+								})),
+								vector: (evidence?.evaluation.vectorResults ?? []).map(
+									(item) => ({
+										id: item.id,
+										vectorScore: item.vectorScore,
+									}),
+								),
+								text: (evidence?.evaluation.textResults ?? []).map((item) => ({
+									id: item.id,
+									textScore: item.textScore,
+								})),
+								merged: (evidence?.evaluation.mergedResults ?? []).map(
+									(item) => ({
+										id: item.id,
+										combinedScore: item.combinedScore,
+										vectorScore: item.vectorScore,
+										textScore: item.textScore,
+									}),
+								),
+							},
+							context: {
+								userMessageId,
+								searchUsed: Boolean(evidence),
+								searchQuery: evidence?.query ?? null,
+								contextLength: evidence?.localContext.length ?? 0,
+								category: category ?? "all",
+								retrievalStrategy: evidence?.evaluation.strategy ?? null,
+								selectedCount: retrieved.length,
+								vectorCount: evidence?.evaluation.vectorResults.length ?? 0,
+								textCount: evidence?.evaluation.textResults.length ?? 0,
+								mergedCount: evidence?.evaluation.mergedResults.length ?? 0,
+							},
+						})
+						.run();
+
+					tx.update(conversations)
+						.set({ updatedAt: new Date() })
+						.where(eq(conversations.id, conversationId))
+						.run();
+
+					return conversationId;
+				},
+				{ behavior: "immediate" },
+			),
 		);
-
-		let userMessageId: string = randomUUID();
-		if (lastUserMessage.trim()) {
-			const [userMessage] = await this.deps.db
-				.insert(messageTable)
-				.values({
-					conversationId,
-					role: "user",
-					content: lastUserMessage,
-					metadata: {},
-				})
-				.returning({ id: messageTable.id });
-			userMessageId = userMessage.id;
-		}
-
-		const [assistantMessage] = await this.deps.db
-			.insert(messageTable)
-			.values({
-				conversationId,
-				role: "assistant",
-				content: extracted.cleanText,
-				metadata: { citations },
-			})
-			.returning({ id: messageTable.id });
-
-		if (extracted.artifacts.length > 0) {
-			await this.deps.db.insert(artifacts).values(
-				extracted.artifacts.map((artifact) => ({
-					conversationId,
-					messageId: assistantMessage.id,
-					type: artifact.type,
-					title: artifact.title ?? null,
-					content: artifact.content as Record<string, unknown>,
-					version: artifact.version,
-					metadata: artifact.metadata,
-				})),
-			);
-		}
-
-		await this.deps.db.insert(retrievalLogs).values({
-			conversationId,
-			messageId: assistantMessage.id,
-			query: lastUserMessage,
-			fragmentIds: retrieved.map((item) => item.id),
-			scores: {
-				selected: retrieved.map((item) => ({
-					id: item.id,
-					combinedScore: item.combinedScore,
-					vectorScore: item.vectorScore,
-					textScore: item.textScore,
-					trigramScore: item.trigramScore,
-				})),
-				vector: (evidence?.evaluation.vectorResults ?? []).map((item) => ({
-					id: item.id,
-					vectorScore: item.vectorScore,
-				})),
-				text: (evidence?.evaluation.textResults ?? []).map((item) => ({
-					id: item.id,
-					textScore: item.textScore,
-				})),
-				merged: (evidence?.evaluation.mergedResults ?? []).map((item) => ({
-					id: item.id,
-					combinedScore: item.combinedScore,
-					vectorScore: item.vectorScore,
-					textScore: item.textScore,
-				})),
-			},
-			context: {
-				userMessageId,
-				searchUsed: Boolean(evidence),
-				searchQuery: evidence?.query ?? null,
-				contextLength: evidence?.localContext.length ?? 0,
-				category: category ?? "all",
-				retrievalStrategy: evidence?.evaluation.strategy ?? null,
-				selectedCount: retrieved.length,
-				vectorCount: evidence?.evaluation.vectorResults.length ?? 0,
-				textCount: evidence?.evaluation.textResults.length ?? 0,
-				mergedCount: evidence?.evaluation.mergedResults.length ?? 0,
-			},
-		});
-
-		await this.deps.db
-			.update(conversations)
-			.set({ updatedAt: new Date() })
-			.where(eq(conversations.id, conversationId));
 
 		return {
 			id: llmResponse.id,

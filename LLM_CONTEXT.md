@@ -5,10 +5,10 @@
 ## Repository Profile
 
 - Bun runtime上でHono APIとReact/Vite frontendを同一originから提供するtemplate。
-- `variant/rag` はPostgreSQL + pgvectorを基盤に、source ingestion、hybrid retrieval、chat、agentic search、artifact、wiki連携を含む。
+- `RAG/sqlite` はSQLite + FTS5を基盤に、source ingestion、hybrid retrieval、chat、agentic search、artifact、wiki連携を含む。
 - Backend composition rootは `api/app/hono.ts`、Bun server entryは `api/app/server.ts`。
 - Frontend entryは `web/src/main.tsx`、provider構成は `web/src/App.tsx`、route compositionは `web/src/router.tsx`。
-- PostgreSQL/Drizzle runtimeは `api/db/index.ts`、vector/RAG schemaは `api/db/schema.ts`、migration assetsは `drizzle/` に配置される。
+- SQLite/Drizzle runtimeは `api/db/sqlite.ts`、RAG schemaは `api/db/schema.ts`、migration assetsは `drizzle/` に配置される。
 - API contractは `shared/schemas/` のZod schemaと、`api/app/hono.ts`がexportする `AppType`で表現される。
 
 ## Project Map
@@ -92,7 +92,7 @@ route filesはURL/search/guardとviewの対応を表す。共通transportはcred
 | Agentic search | `api/modules/agentic-search/`, `api/routes/agentic-search.route.ts`, `web/src/agentic-markdown.ts` |
 | Artifact/settings | `api/modules/artifacts/`, `api/modules/settings/`, `api/routes/artifacts.route.ts`, `api/routes/settings.route.ts` |
 | Knowledge frontend | `web/src/domains/knowledge/`, `web/src/domains/search/`, `web/src/knowledge-workspace.tsx`, `web/src/api.ts` |
-| PostgreSQL/pgvector | `api/db/index.ts`, `api/db/schema.ts`, `api/db/migrate*.ts`, `api/cli/migrate.ts`, `drizzle/` |
+| SQLite/FTS5 | `api/db/index.ts`, `api/db/schema.ts`, `api/db/migrate*.ts`, `api/cli/migrate.ts`, `drizzle/` |
 | Runtime/provider configuration | `api/app/env.ts`, `api/providers/`, `.env.example`, `drizzle.config.ts` |
 
 ## Current Layout Notes

@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type * as schema from "../../db/schema";
+import type { AppDatabase, AppDatabaseClient } from "../../db";
 import { userSettings } from "../../db/schema";
 
 const GLOBAL_SYSTEM_CONTEXT_KEY = "__global_system_context__";
@@ -15,54 +14,42 @@ export type SystemContextRecord = {
 };
 
 export class SettingsRepository {
-	constructor(private readonly db: NodePgDatabase<typeof schema>) {}
+	constructor(private readonly db: AppDatabaseClient) {}
+
+	private findRecord(db: Pick<AppDatabase, "query">, userId: string) {
+		return db.query.userSettings
+			.findFirst({
+				where: eq(userSettings.userId, userId),
+			})
+			.sync();
+	}
 
 	private async ensureGlobalRecord(): Promise<SystemContextRecord> {
-		const existingGlobal = await this.db.query.userSettings.findFirst({
-			where: eq(userSettings.userId, GLOBAL_SYSTEM_CONTEXT_KEY),
-		});
-		if (existingGlobal) {
-			return existingGlobal;
-		}
+		const existing = this.findRecord(this.db.read, GLOBAL_SYSTEM_CONTEXT_KEY);
+		if (existing) return existing;
 
-		for (const legacyKey of LEGACY_KEYS) {
-			const legacy = await this.db.query.userSettings.findFirst({
-				where: eq(userSettings.userId, legacyKey),
-			});
-			if (!legacy) continue;
-			const now = new Date();
-			const [migrated] = await this.db
-				.insert(userSettings)
-				.values({
-					userId: GLOBAL_SYSTEM_CONTEXT_KEY,
-					systemContext: legacy.systemContext,
-					instructionLocale: legacy.instructionLocale,
-					createdAt: now,
-					updatedAt: now,
-				})
-				.onConflictDoNothing()
-				.returning();
-			if (migrated) {
-				return migrated;
-			}
-			const retry = await this.db.query.userSettings.findFirst({
-				where: eq(userSettings.userId, GLOBAL_SYSTEM_CONTEXT_KEY),
-			});
-			if (retry) return retry;
-		}
+		return this.db.write.execute((db) =>
+			db.transaction(
+				(tx) => {
+					const global = this.findRecord(tx, GLOBAL_SYSTEM_CONTEXT_KEY);
+					if (global) return global;
 
-		const now = new Date();
-		const [created] = await this.db
-			.insert(userSettings)
-			.values({
-				userId: GLOBAL_SYSTEM_CONTEXT_KEY,
-				systemContext: "",
-				instructionLocale: "ja-JP",
-				createdAt: now,
-				updatedAt: now,
-			})
-			.returning();
-		return created;
+					const legacy = LEGACY_KEYS.map((key) =>
+						this.findRecord(tx, key),
+					).find(Boolean);
+					return tx
+						.insert(userSettings)
+						.values({
+							userId: GLOBAL_SYSTEM_CONTEXT_KEY,
+							systemContext: legacy?.systemContext ?? "",
+							instructionLocale: legacy?.instructionLocale ?? "ja-JP",
+						})
+						.returning()
+						.get();
+				},
+				{ behavior: "immediate" },
+			),
+		);
 	}
 
 	async getSystemContext(): Promise<SystemContextRecord> {
@@ -77,9 +64,7 @@ export class SettingsRepository {
 		if (normalizedUserId === GLOBAL_SYSTEM_CONTEXT_KEY) {
 			return this.ensureGlobalRecord();
 		}
-		const userRecord = await this.db.query.userSettings.findFirst({
-			where: eq(userSettings.userId, normalizedUserId),
-		});
+		const userRecord = this.findRecord(this.db.read, normalizedUserId);
 		if (userRecord) {
 			return userRecord;
 		}
@@ -100,23 +85,25 @@ export class SettingsRepository {
 			await this.ensureGlobalRecord();
 		}
 		const now = new Date();
-		const [updated] = await this.db
-			.insert(userSettings)
-			.values({
-				userId: targetUserId,
-				systemContext,
-				instructionLocale: instructionLocale ?? "ja-JP",
-				updatedAt: now,
-			})
-			.onConflictDoUpdate({
-				target: userSettings.userId,
-				set: {
+		return this.db.write.execute((db) =>
+			db
+				.insert(userSettings)
+				.values({
+					userId: targetUserId,
 					systemContext,
-					...(instructionLocale ? { instructionLocale } : {}),
+					instructionLocale: instructionLocale ?? "ja-JP",
 					updatedAt: now,
-				},
-			})
-			.returning();
-		return updated;
+				})
+				.onConflictDoUpdate({
+					target: userSettings.userId,
+					set: {
+						systemContext,
+						...(instructionLocale ? { instructionLocale } : {}),
+						updatedAt: now,
+					},
+				})
+				.returning()
+				.get(),
+		);
 	}
 }

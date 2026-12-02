@@ -19,7 +19,7 @@ describe("readAppEnv", () => {
 
 	it("accepts database and auth runtime overrides", () => {
 		const env = readAppEnv({
-			DATABASE_URL: "postgres://example",
+			DATABASE_URL: "data/custom.sqlite",
 			JWT_SECRET: "x".repeat(32),
 			APP_URL: "https://showcase.example.com",
 			CORS_ORIGINS: "https://showcase.example.com,http://localhost:5173",
@@ -30,7 +30,7 @@ describe("readAppEnv", () => {
 			LOGIN_RATE_LIMIT_WINDOW_SECONDS: "120",
 		});
 
-		expect(env.databaseUrl).toBe("postgres://example");
+		expect(env.databaseUrl).toBe("data/custom.sqlite");
 		expect(env.jwtSecret).toBe("x".repeat(32));
 		expect(env.appUrl).toBe("https://showcase.example.com");
 		expect(env.corsOrigins).toEqual([

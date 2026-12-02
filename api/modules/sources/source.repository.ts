@@ -6,16 +6,18 @@ import {
 	eq,
 	gt,
 	inArray,
-	ilike,
 	notInArray,
 	or,
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { AppDatabase, AppDatabaseClient } from "../../db";
 import type { EmbeddingProvider } from "../../providers/types";
-import type * as schema from "../../db/schema";
-import { sourceFragments, sources } from "../../db/schema";
+import {
+	EMBEDDING_DIMENSIONS,
+	sourceFragments,
+	sources,
+} from "../../db/schema";
 
 export type SourceKind = "wiki";
 
@@ -118,10 +120,9 @@ function minimumSearchTermMatches(termCount: number): number {
 }
 
 function sumSql(parts: SQL<number>[]): SQL<number> {
-	return parts.reduce(
-		(acc, part) => sql<number>`(${acc} + ${part})`,
-		sql<number>`0`,
-	);
+	return parts.length
+		? sql<number>`(${sql.join(parts, sql` + `)})`
+		: sql<number>`0`;
 }
 
 function chunkSourceDocument(params: {
@@ -176,60 +177,22 @@ function chunkSourceDocument(params: {
 
 export class SourceRepository {
 	constructor(
-		private readonly db: NodePgDatabase<typeof schema>,
+		private readonly db: AppDatabaseClient,
 		private readonly embeddingProvider: EmbeddingProvider,
 	) {}
 
 	private async tryEmbed(content: string): Promise<number[] | undefined> {
 		try {
-			return await this.embeddingProvider.createEmbedding(content);
+			return await this.createEmbeddingForContent(content);
 		} catch {
 			return undefined;
 		}
 	}
 
-	private async replaceSourceFragments(params: {
-		sourceId: string;
-		title?: string | null;
-		body: string;
-		embedFragments: boolean;
-		metadata?: Record<string, unknown>;
-	}): Promise<number> {
-		await this.db
-			.delete(sourceFragments)
-			.where(eq(sourceFragments.sourceId, params.sourceId));
-
-		const chunks = chunkSourceDocument({
-			title: params.title,
-			body: params.body,
-		});
-		if (chunks.length === 0) return 0;
-
-		await this.db.insert(sourceFragments).values(
-			await Promise.all(
-				chunks.map(async (chunk) => {
-					const metadataJson = params.metadata ?? {};
-					return {
-						sourceId: params.sourceId,
-						locator: chunk.locator,
-						heading: chunk.heading,
-						content: chunk.content,
-						searchVector: sql`to_tsvector('simple', ${chunk.content})`,
-						metadata: metadataJson,
-						embedding: params.embedFragments
-							? await this.tryEmbed(chunk.content)
-							: undefined,
-					};
-				}),
-			),
-		);
-		return chunks.length;
-	}
-
 	private ensureEmbeddingShape(embedding: number[]): void {
-		if (embedding.length !== 1536) {
+		if (embedding.length !== EMBEDDING_DIMENSIONS) {
 			throw new Error(
-				`Embedding dimension mismatch: expected 1536, got ${embedding.length}`,
+				`Embedding dimension mismatch: expected ${EMBEDDING_DIMENSIONS}, got ${embedding.length}`,
 			);
 		}
 		if (
@@ -247,98 +210,107 @@ export class SourceRepository {
 			params.contentHash ??
 			defaultHash(`${params.sourceKind}\n${params.uri}\n${params.body}`);
 
-		const existing = await this.db.query.sources.findFirst({
-			where: eq(sources.uri, params.uri),
-			columns: { id: true, contentHash: true },
-		});
-
-		if (existing) {
-			if (existing.contentHash === contentHash) {
-				await this.db
-					.update(sources)
-					.set({
-						title: params.title ?? null,
-						category: params.category,
-						metadata: params.metadata ?? {},
-						updatedAt: new Date(),
-						lastIndexedAt: new Date(),
-					})
-					.where(eq(sources.id, existing.id));
-				return existing.id;
-			}
-
-			await this.db
+		const metadata = params.metadata ?? {};
+		const updateUnchanged = (db: AppDatabase) =>
+			db
 				.update(sources)
 				.set({
-					sourceKind: params.sourceKind,
-					category: params.category,
-					uri: params.uri,
 					title: params.title ?? null,
-					body: params.body,
-					contentHash,
-					metadata: params.metadata ?? {},
+					category: params.category,
+					metadata,
 					updatedAt: new Date(),
 					lastIndexedAt: new Date(),
 				})
-				.where(eq(sources.id, existing.id));
-			await this.replaceSourceFragments({
-				sourceId: existing.id,
-				title: params.title,
-				body: params.body,
-				embedFragments,
-				metadata: params.metadata,
-			});
-			return existing.id;
-		}
+				.where(
+					and(
+						eq(sources.uri, params.uri),
+						eq(sources.contentHash, contentHash),
+					),
+				)
+				.returning({ id: sources.id })
+				.get();
 
-		const [inserted] = await this.db
-			.insert(sources)
-			.values({
-				sourceKind: params.sourceKind,
-				category: params.category,
-				uri: params.uri,
-				title: params.title ?? null,
-				body: params.body,
-				contentHash,
-				metadata: params.metadata ?? {},
-				lastIndexedAt: new Date(),
-			})
-			.returning({ id: sources.id });
+		const existing = await this.db.write.execute(updateUnchanged);
+		if (existing) return existing.id;
 
-		await this.replaceSourceFragments({
-			sourceId: inserted.id,
-			title: params.title,
-			body: params.body,
-			embedFragments,
-			metadata: params.metadata,
-		});
-		return inserted.id;
+		const chunks = await Promise.all(
+			chunkSourceDocument(params).map(async (chunk) => ({
+				...chunk,
+				metadata,
+				embedding: embedFragments
+					? await this.tryEmbed(chunk.content)
+					: undefined,
+			})),
+		);
+
+		return this.db.write.execute((db) =>
+			db.transaction(
+				(tx) => {
+					// Another import may have indexed the same revision while embeddings were pending.
+					const unchanged = updateUnchanged(tx);
+					if (unchanged) return unchanged.id;
+
+					const values = {
+						sourceKind: params.sourceKind,
+						category: params.category,
+						title: params.title ?? null,
+						body: params.body,
+						contentHash,
+						metadata,
+						updatedAt: new Date(),
+						lastIndexedAt: new Date(),
+					};
+					const { id } = tx
+						.insert(sources)
+						.values({ ...values, uri: params.uri })
+						.onConflictDoUpdate({ target: sources.uri, set: values })
+						.returning({ id: sources.id })
+						.get();
+
+					tx.delete(sourceFragments)
+						.where(eq(sourceFragments.sourceId, id))
+						.run();
+					for (const chunk of chunks) {
+						tx.insert(sourceFragments)
+							.values({ ...chunk, sourceId: id })
+							.run();
+					}
+					return id;
+				},
+				{ behavior: "immediate" },
+			),
+		);
 	}
 
 	async deleteSourceByUri(uri: string): Promise<void> {
-		await this.db.delete(sources).where(eq(sources.uri, uri));
+		await this.db.write.execute((db) =>
+			db.delete(sources).where(eq(sources.uri, uri)).run(),
+		);
 	}
 
 	async deleteStaleSourcesForRoot(params: {
 		rootPath: string;
 		keepUris: string[];
 	}): Promise<number> {
-		const normalizedRootPath = params.rootPath;
 		const keepSet = [
 			...new Set(params.keepUris.map((uri) => uri.trim()).filter(Boolean)),
 		];
 
+		const rootUriPrefix = `${params.rootPath}/pages/`;
 		const conditions: SQL[] = [
-			ilike(sources.uri, `${normalizedRootPath}/pages/%`),
+			sql`instr(${sources.uri}, ${rootUriPrefix}) = 1`,
 		];
 		if (keepSet.length > 0) {
 			conditions.push(notInArray(sources.uri, keepSet));
 		}
 
-		const deleted = await this.db
-			.delete(sources)
-			.where(and(...conditions))
-			.returning({ id: sources.id });
+		const deleted = await this.db.write.execute((db) =>
+			db
+				.delete(sources)
+				.where(and(...conditions))
+				.returning({ id: sources.id })
+				.all(),
+		);
 		return deleted.length;
 	}
 
@@ -349,7 +321,7 @@ export class SourceRepository {
 		if (sourceKinds.length > 0) {
 			conditions.push(inArray(sources.sourceKind, sourceKinds));
 		}
-		const query = this.db
+		const query = this.db.read
 			.selectDistinct({
 				category: sources.category,
 			})
@@ -371,7 +343,7 @@ export class SourceRepository {
 		if (sourceKinds.length > 0) {
 			conditions.push(inArray(sources.sourceKind, sourceKinds));
 		}
-		const [row] = await this.db
+		const [row] = await this.db.read
 			.select({ count: sql<number>`cast(count(*) as integer)` })
 			.from(sourceFragments)
 			.innerJoin(sources, eq(sources.id, sourceFragments.sourceId))
@@ -402,7 +374,7 @@ export class SourceRepository {
 			);
 		}
 
-		const rows = await this.db
+		const rows = await this.db.read
 			.select({
 				id: sourceFragments.id,
 				sourceId: sourceFragments.sourceId,
@@ -434,10 +406,13 @@ export class SourceRepository {
 		embedding: number[],
 	): Promise<void> {
 		this.ensureEmbeddingShape(embedding);
-		await this.db
-			.update(sourceFragments)
-			.set({ embedding })
-			.where(eq(sourceFragments.id, fragmentId));
+		await this.db.write.execute((db) =>
+			db
+				.update(sourceFragments)
+				.set({ embedding })
+				.where(eq(sourceFragments.id, fragmentId))
+				.run(),
+		);
 	}
 
 	async vectorSearchSourceContent(
@@ -446,8 +421,9 @@ export class SourceRepository {
 		sourceKinds?: SourceKind[],
 		categories?: string[],
 	): Promise<SourceSearchResult[]> {
+		this.ensureEmbeddingShape(embedding);
 		const embeddingStr = JSON.stringify(embedding);
-		const similarity = sql<number>`1 - (${sourceFragments.embedding} <=> ${embeddingStr}::vector)`;
+		const similarity = sql<number>`rag_cosine_similarity(${sourceFragments.embedding}, ${embeddingStr})`;
 		const conditions: SQL[] = [sql`${sourceFragments.embedding} IS NOT NULL`];
 		if (sourceKinds && sourceKinds.length > 0) {
 			conditions.push(inArray(sources.sourceKind, sourceKinds));
@@ -456,7 +432,7 @@ export class SourceRepository {
 			conditions.push(inArray(sources.category, categories));
 		}
 
-		const rows = await this.db
+		const rows = await this.db.read
 			.select({
 				id: sourceFragments.id,
 				sourceId: sourceFragments.sourceId,
@@ -472,7 +448,11 @@ export class SourceRepository {
 			.from(sourceFragments)
 			.innerJoin(sources, eq(sources.id, sourceFragments.sourceId))
 			.where(and(...conditions))
-			.orderBy(desc(similarity), desc(sourceFragments.createdAt))
+			.orderBy(
+				desc(similarity),
+				desc(sourceFragments.createdAt),
+				asc(sourceFragments.id),
+			)
 			.limit(limit);
 
 		return rows.map((row) => ({ ...row, score: finiteOrZero(row.score) }));
@@ -487,74 +467,65 @@ export class SourceRepository {
 		const trimmedQuery = query.trim();
 		if (!trimmedQuery) return [];
 		const searchTerms = normalizeSearchTerms(trimmedQuery);
-		const rankQuery =
-			searchTerms.length > 0 ? searchTerms.join(" ") : trimmedQuery;
-		const exactPattern = `%${trimmedQuery}%`;
 		const minTermMatches = minimumSearchTermMatches(searchTerms.length);
+		const fields = [
+			[sources.title, 4, 8],
+			[sourceFragments.heading, 3, 6],
+			[sourceFragments.content, 1, 5],
+			[sourceFragments.metadata, 0.5, 1],
+		] as const;
+		const contains = (field: (typeof fields)[number][0], term: string) =>
+			sql<boolean>`instr(lower(coalesce(${field}, '')), lower(${term})) > 0`;
+		const exactMatch = or(
+			...fields.map(([field]) => contains(field, trimmedQuery)),
+		);
+		const exactScore = sumSql(
+			fields.map(
+				([field, , weight]) =>
+					sql<number>`CASE WHEN ${contains(field, trimmedQuery)} THEN ${weight} ELSE 0 END`,
+			),
+		);
 
-		const rankExpr = sql<number>`
-      ts_rank_cd(
-        to_tsvector('simple', concat_ws(' ', ${sources.title}, ${sourceFragments.heading}, ${sourceFragments.content}, ${sourceFragments.metadata}::text)),
-        plainto_tsquery('simple', ${rankQuery})
-      )
-    `;
-
-		const textMatchExpr = sql<boolean>`
-      to_tsvector('simple', concat_ws(' ', ${sources.title}, ${sourceFragments.heading}, ${sourceFragments.content}, ${sourceFragments.metadata}::text))
-      @@ plainto_tsquery('simple', ${rankQuery})
-    `;
-		const exactMatchExpr = or(
-			ilike(sources.title, exactPattern),
-			ilike(sourceFragments.heading, exactPattern),
-			ilike(sourceFragments.content, exactPattern),
-			sql`${sourceFragments.metadata}::text ilike ${exactPattern}`,
+		// unicode61 indexes words. Literal matches also cover Japanese substrings and flags.
+		const termMatches = sumSql(
+			searchTerms.map(
+				(term) =>
+					sql<number>`CASE WHEN ${or(...fields.map(([field]) => contains(field, term)))}
+				THEN 1 ELSE 0 END`,
+			),
 		);
-		const termMatchCountExpr = sumSql(
-			searchTerms.map((term) => {
-				const pattern = `%${term}%`;
-				return sql<number>`CASE WHEN (
-          ${sources.title} ilike ${pattern}
-          OR ${sourceFragments.heading} ilike ${pattern}
-          OR ${sourceFragments.content} ilike ${pattern}
-          OR ${sourceFragments.metadata}::text ilike ${pattern}
-        ) THEN 1 ELSE 0 END`;
-			}),
+		const termScore = sumSql(
+			searchTerms.flatMap((term) =>
+				fields.map(
+					([field, weight]) =>
+						sql<number>`CASE WHEN ${contains(field, term)} THEN ${weight} ELSE 0 END`,
+				),
+			),
 		);
-		const termScoreExpr = sumSql(
-			searchTerms.map((term) => {
-				const pattern = `%${term}%`;
-				return sql<number>`(
-          CASE WHEN ${sources.title} ilike ${pattern} THEN 4 ELSE 0 END
-          + CASE WHEN ${sourceFragments.heading} ilike ${pattern} THEN 3 ELSE 0 END
-          + CASE WHEN ${sourceFragments.content} ilike ${pattern} THEN 1 ELSE 0 END
-          + CASE WHEN ${sourceFragments.metadata}::text ilike ${pattern} THEN 0.5 ELSE 0 END
-        )`;
-			}),
+		const matchQuery = (searchTerms.length ? searchTerms : [trimmedQuery])
+			.map((term) => `"${term.replaceAll('"', '""')}"`)
+			.join(" AND ");
+		const fullTextMatches = this.db.read.$with("rag_text_matches").as(
+			this.db.read
+				.select({
+					rowId: sql<number>`rowid`.as("fragment_rowid"),
+					rank: sql<number>`-bm25(source_fragments_fts, 4, 3, 1, 0.5)`.as(
+						"text_rank",
+					),
+				})
+				.from(sql`source_fragments_fts`)
+				.where(sql`source_fragments_fts MATCH ${matchQuery}`),
 		);
-		const exactScoreExpr = sql<number>`(
-      CASE WHEN ${sources.title} ilike ${exactPattern} THEN 8 ELSE 0 END
-      + CASE WHEN ${sourceFragments.heading} ilike ${exactPattern} THEN 6 ELSE 0 END
-      + CASE WHEN ${sourceFragments.content} ilike ${exactPattern} THEN 5 ELSE 0 END
-      + CASE WHEN ${sourceFragments.metadata}::text ilike ${exactPattern} THEN 1 ELSE 0 END
-    )`;
-		const trigramScoreExpr = sql<number>`greatest(
-      similarity(coalesce(${sources.title}, ''), ${trimmedQuery}),
-      similarity(coalesce(${sourceFragments.heading}, ''), ${trimmedQuery}),
-      similarity(${sourceFragments.content}, ${trimmedQuery})
-    )`;
 		const scoreExpr = sql<number>`(
-      (${rankExpr} * 8)
-      + ${exactScoreExpr}
-      + ${termScoreExpr}
-      + (${trigramScoreExpr} * 2)
-    )`;
-
+			coalesce(${fullTextMatches.rank}, 0) * 8 + ${exactScore} + ${termScore}
+		)`;
 		const conditions = [
 			or(
-				exactMatchExpr,
-				textMatchExpr,
-				sql`${termMatchCountExpr} >= ${minTermMatches}`,
-				sql`${trigramScoreExpr} >= 0.2`,
+				exactMatch,
+				sql`${fullTextMatches.rowId} IS NOT NULL`,
+				minTermMatches > 0
+					? sql`${termMatches} >= ${minTermMatches}`
+					: undefined,
 			),
 		];
 		if (sourceKinds && sourceKinds.length > 0) {
@@ -564,7 +535,8 @@ export class SourceRepository {
 			conditions.push(inArray(sources.category, categories));
 		}
 
-		const rows = await this.db
+		const rows = await this.db.read
+			.with(fullTextMatches)
 			.select({
 				id: sourceFragments.id,
 				sourceId: sourceFragments.sourceId,
@@ -579,15 +551,23 @@ export class SourceRepository {
 			})
 			.from(sourceFragments)
 			.innerJoin(sources, eq(sources.id, sourceFragments.sourceId))
+			.leftJoin(
+				fullTextMatches,
+				eq(fullTextMatches.rowId, sourceFragments.rowId),
+			)
 			.where(and(...conditions))
-			.orderBy(desc(scoreExpr), desc(sourceFragments.createdAt))
+			.orderBy(
+				desc(scoreExpr),
+				desc(sourceFragments.createdAt),
+				asc(sourceFragments.id),
+			)
 			.limit(limit);
 
 		return rows.map((row) => ({ ...row, score: finiteOrZero(row.score) }));
 	}
 
 	async getFragmentById(fragmentId: string) {
-		const rows = await this.db
+		const rows = await this.db.read
 			.select({
 				id: sourceFragments.id,
 				sourceId: sourceFragments.sourceId,
@@ -610,7 +590,7 @@ export class SourceRepository {
 	}
 
 	async getSourceById(sourceId: string) {
-		const rows = await this.db
+		const rows = await this.db.read
 			.select({
 				id: sources.id,
 				uri: sources.uri,
@@ -627,7 +607,7 @@ export class SourceRepository {
 	}
 
 	async getSourceByUri(uri: string) {
-		const rows = await this.db
+		const rows = await this.db.read
 			.select({
 				id: sources.id,
 				uri: sources.uri,

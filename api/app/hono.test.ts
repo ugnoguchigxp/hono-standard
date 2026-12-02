@@ -14,7 +14,6 @@ vi.mock("../db", () => ({
 			},
 		};
 		return {
-			db,
 			client: {
 				read: db,
 				write: {
@@ -22,6 +21,7 @@ vi.mock("../db", () => ({
 					close: vi.fn(),
 				},
 			},
+			checkReady: vi.fn(),
 			close: vi.fn(),
 		};
 	}),
@@ -32,7 +32,7 @@ vi.mock("./env", () => ({
 		nodeEnv: "test",
 		host: "127.0.0.1",
 		port: 5173,
-		databaseUrl: "postgres://mock",
+		databaseUrl: "data/mock.sqlite",
 		jwtSecret: "x".repeat(32),
 		jwtAccessExpiresIn: "15m",
 		jwtRefreshExpiresIn: "7d",
