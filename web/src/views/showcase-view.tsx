@@ -1,12 +1,16 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
 	type ColumnDef,
+	createPaginatedRowModel,
+	createSortedRowModel,
 	flexRender,
-	getCoreRowModel,
-	getPaginationRowModel,
-	getSortedRowModel,
+	rowPaginationFeature,
+	rowSortingFeature,
+	sortFn_alphanumeric,
+	sortFn_text,
 	type SortingState,
-	useReactTable,
+	tableFeatures,
+	useTable,
 } from "@tanstack/react-table";
 import {
 	ArrowDown,
@@ -64,6 +68,14 @@ type ShowcaseRow = {
 	category: string;
 	status: string;
 };
+
+const showcaseTableFeatures = tableFeatures({
+	rowPaginationFeature,
+	rowSortingFeature,
+	paginatedRowModel: createPaginatedRowModel(),
+	sortedRowModel: createSortedRowModel(),
+	sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text },
+});
 
 const visibleComponents = [
 	"Button",
@@ -189,7 +201,9 @@ function ShowcaseContent() {
 			})),
 		[],
 	);
-	const columns = useMemo<ColumnDef<ShowcaseRow>[]>(
+	const columns = useMemo<
+		ColumnDef<typeof showcaseTableFeatures, ShowcaseRow>[]
+	>(
 		() => [
 			{ accessorKey: "component", header: "Component" },
 			{ accessorKey: "category", header: "Category" },
@@ -197,7 +211,8 @@ function ShowcaseContent() {
 		],
 		[],
 	);
-	const table = useReactTable({
+	const table = useTable({
+		features: showcaseTableFeatures,
 		data: rows,
 		columns,
 		state: {
@@ -225,9 +240,6 @@ function ShowcaseContent() {
 				sortDir: primarySort.desc ? "desc" : "asc",
 			});
 		},
-		getCoreRowModel: getCoreRowModel(),
-		getSortedRowModel: getSortedRowModel(),
-		getPaginationRowModel: getPaginationRowModel(),
 	});
 	const visiblePageNumbers = getVisiblePageNumbers(
 		table.getPageCount(),
@@ -948,7 +960,7 @@ function ShowcaseContent() {
 							<div>
 								<strong>Component Inventory</strong>
 								<span>
-									{table.getPrePaginationRowModel().rows.length} components
+									{table.getPrePaginatedRowModel().rows.length} components
 								</span>
 							</div>
 							<label htmlFor="showcase-page-size">
@@ -1010,7 +1022,7 @@ function ShowcaseContent() {
 								<tbody>
 									{table.getRowModel().rows.map((row) => (
 										<tr key={row.id}>
-											{row.getVisibleCells().map((cell) => (
+											{row.getAllCells().map((cell) => (
 												<td key={cell.id}>
 													{flexRender(
 														cell.column.columnDef.cell,
@@ -1025,7 +1037,7 @@ function ShowcaseContent() {
 						</div>
 						<div className="table-pagination-bar">
 							<div className="table-page-summary">
-								Page {table.getState().pagination.pageIndex + 1} of{" "}
+								Page {table.state.pagination.pageIndex + 1} of{" "}
 								{table.getPageCount()}
 							</div>
 							<nav className="table-pagination" aria-label="Table pagination">

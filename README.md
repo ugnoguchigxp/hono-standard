@@ -37,7 +37,8 @@ Hono backend と React + Vite frontend を同一 origin で動かす、local SQL
 
 | Tool | 用途 |
 | --- | --- |
-| Bun | package manager、runtime、scripts |
+| Bun 1.4.5 | package manager、runtime、scripts |
+| Node.js | 開発・検証用。22.22.2 以降の 22 系、または 24.15.0 以降の 24 系 |
 | SQLite | auth user / refresh token storage |
 
 ## セットアップ
