@@ -63,17 +63,20 @@ describe("ShowcaseView", () => {
 	it.each([
 		["Open Dialog", "Confirm deployment"],
 		["Open Panel", "Settings panel"],
-	])("keeps %s open when an earlier close event arrives after reopening", async (triggerName, dialogName) => {
-		const { user } = renderWithProviders(showcase());
-		const trigger = screen.getByRole("button", { name: triggerName });
-		await user.click(trigger);
-		const dialog = screen.getByRole("dialog", { name: dialogName });
-		fireEvent(dialog, new Event("cancel", { cancelable: true }));
-		expect(dialog).not.toBeVisible();
-		await user.click(trigger);
-		fireEvent(dialog, new Event("close"));
-		expect(dialog).toBeVisible();
-	});
+	])(
+		"keeps %s open when an earlier close event arrives after reopening",
+		async (triggerName, dialogName) => {
+			const { user } = renderWithProviders(showcase());
+			const trigger = screen.getByRole("button", { name: triggerName });
+			await user.click(trigger);
+			const dialog = screen.getByRole("dialog", { name: dialogName });
+			fireEvent(dialog, new Event("cancel", { cancelable: true }));
+			expect(dialog).not.toBeVisible();
+			await user.click(trigger);
+			fireEvent(dialog, new Event("close"));
+			expect(dialog).toBeVisible();
+		},
+	);
 	it("moves focus and selection together across tabs and skips inactive panels", async () => {
 		const { user } = renderWithProviders(showcase());
 		const account = screen.getByRole("tab", { name: "Account" });
