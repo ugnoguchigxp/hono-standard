@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv } from "../app/env";
 
 const { clients, query, connect, end, Client, readdir, readFile } = vi.hoisted(
@@ -31,6 +31,10 @@ vi.mock("pg", () => ({ Client }));
 vi.mock("node:fs/promises", () => ({ readdir, readFile }));
 
 describe("runMigrations", () => {
+	beforeEach(() => {
+		clients.length = 0;
+	});
+
 	it("applies pending PostgreSQL migrations and closes the client", async () => {
 		readdir.mockResolvedValue([
 			{ name: "0001_init.sql", isFile: () => true },
@@ -52,6 +56,7 @@ describe("runMigrations", () => {
 			expect(query).toHaveBeenCalledWith("BEGIN");
 			expect(query).toHaveBeenCalledWith("COMMIT");
 			expect(end).toHaveBeenCalledOnce();
+			expect(clients).toHaveLength(1);
 		} finally {
 			log.mockRestore();
 		}
@@ -74,7 +79,7 @@ describe("runMigrations", () => {
 			} as AppEnv),
 		).rejects.toThrow("migration sql failed");
 		expect(query).toHaveBeenCalledWith("ROLLBACK");
-		expect(end).toHaveBeenCalledTimes(2);
-		expect(clients).toHaveLength(2);
+		expect(end).toHaveBeenCalledOnce();
+		expect(clients).toHaveLength(1);
 	});
 });

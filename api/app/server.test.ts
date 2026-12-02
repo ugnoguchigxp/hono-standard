@@ -99,42 +99,42 @@ describe("HTTP server bootstrap", () => {
 		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
 	});
 
-	it.each([
-		"request",
-		"database",
-	])("forces shutdown when the %s exceeds the deadline", async (phase) => {
-		const { shutdownHttpServer } = await import("./server");
-		const hanging = new Promise<void>(() => {});
-		const stop = vi.fn((force?: boolean) =>
-			phase === "request" && !force ? hanging : Promise.resolve(),
-		);
-		const close = vi.fn(() =>
-			phase === "database" ? hanging : Promise.resolve(),
-		);
-		const exit = vi.fn();
-		getAppRuntime.mockResolvedValue({ dbRuntime: { close } });
-		await shutdownHttpServer({ port: 1, stop }, "SIGTERM", {
-			exit,
-			timeoutMs: 5,
-		});
-		expect(stop.mock.calls).toEqual([[false], [true]]);
-		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-	});
+	it.each(["request", "database"])(
+		"forces shutdown when the %s exceeds the deadline",
+		async (phase) => {
+			const { shutdownHttpServer } = await import("./server");
+			const hanging = new Promise<void>(() => {});
+			const stop = vi.fn((force?: boolean) =>
+				phase === "request" && !force ? hanging : Promise.resolve(),
+			);
+			const close = vi.fn(() =>
+				phase === "database" ? hanging : Promise.resolve(),
+			);
+			const exit = vi.fn();
+			getAppRuntime.mockResolvedValue({ dbRuntime: { close } });
+			await shutdownHttpServer({ port: 1, stop }, "SIGTERM", {
+				exit,
+				timeoutMs: 5,
+			});
+			expect(stop.mock.calls).toEqual([[false], [true]]);
+			expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+		},
+	);
 
-	it.each([
-		false,
-		true,
-	])("exits even if force-close fails (async: %s)", async (asynchronous) => {
-		const { shutdownHttpServer } = await import("./server");
-		const stop = vi.fn(() => {
-			if (asynchronous) return Promise.reject(new Error("stop failed"));
-			throw new Error("stop failed");
-		});
-		const exit = vi.fn();
-		await shutdownHttpServer({ port: 1, stop }, "SIGTERM", { exit });
-		expect(stop).toHaveBeenCalledTimes(2);
-		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-	});
+	it.each([false, true])(
+		"exits even if force-close fails (async: %s)",
+		async (asynchronous) => {
+			const { shutdownHttpServer } = await import("./server");
+			const stop = vi.fn(() => {
+				if (asynchronous) return Promise.reject(new Error("stop failed"));
+				throw new Error("stop failed");
+			});
+			const exit = vi.fn();
+			await shutdownHttpServer({ port: 1, stop }, "SIGTERM", { exit });
+			expect(stop).toHaveBeenCalledTimes(2);
+			expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+		},
+	);
 
 	it("uses the bound port when present and otherwise the requested port", async () => {
 		const { toHttpServer } = await import("./server");
