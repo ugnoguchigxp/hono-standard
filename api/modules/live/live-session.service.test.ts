@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LiveProvider, LiveSideband } from "../../providers/OpenAiLiveProvider";
+import type { BrowserDemo } from "./browser-demo";
 import { LiveSessionService } from "./live-session.service";
 
 const demoId = "9ec2ced2-2673-4599-a84f-85421d71b76f";
@@ -9,6 +10,10 @@ const fragment = {
 	locator: "h2", heading: "備品貸出期間", content: "受取日を含めて7日間です。",
 	combinedScore: 1, wikiRawPath: "/api/sources/pages/demo/equipment/raw",
 };
+const ledger = [
+	{ id: "microphone", name: "会議用マイク", availability: "available" },
+	{ id: "projector", name: "プロジェクター", availability: "reserved" },
+] satisfies Awaited<ReturnType<BrowserDemo["inspect"]>>;
 
 function fixture(browserEnabled = true) {
 	const create = vi.fn<LiveProvider["create"]>().mockResolvedValue({
@@ -19,7 +24,12 @@ function fixture(browserEnabled = true) {
 	const close = vi.fn();
 	const attach = vi.fn<LiveProvider["attach"]>(() => ({ ready: Promise.resolve(), send, close }));
 	const search = vi.fn().mockResolvedValue([fragment]);
-	const browserDemo = vi.fn().mockResolvedValue({ title: "会議用マイク", category: "備品貸出" });
+	const browserDemo = {
+		inspect: vi.fn<BrowserDemo["inspect"]>().mockResolvedValue(ledger),
+		createDraft: vi.fn<BrowserDemo["createDraft"]>().mockResolvedValue({
+			status: "draft_created", title: "会議用マイク", category: "備品貸出", equipment: "指定なし",
+		}),
+	};
 	const service = new LiveSessionService({
 		provider: { create, attach }, search, browserDemo: browserEnabled ? browserDemo : undefined, responsesModel: "gpt-5.6-terra",
 	});
@@ -108,7 +118,7 @@ describe("GPT-Live session", () => {
 		f.call("browser_script", '{"script":"unrecognized tool"}', "unknown");
 		f.done();
 		await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(6));
-		expect(f.browserDemo).toHaveBeenCalledExactlyOnceWith(demoId, { title: "会議用マイク", category: "equipment" }, expect.any(AbortSignal));
+		expect(f.browserDemo.createDraft).toHaveBeenCalledExactlyOnceWith(demoId, { title: "会議用マイク", category: "equipment" }, expect.any(AbortSignal));
 		const outputs = f.send.mock.calls.slice(0, -1).map(([outbound]) =>
 			outbound.type === "response.item.create" && outbound.item.type === "function_call_output"
 				? JSON.parse(outbound.item.output as string).status : "",
@@ -127,12 +137,51 @@ describe("GPT-Live session", () => {
 		f.call("create_demo_draft", '{"title":"会議用マイク","category":"equipment"}', "disabled");
 		f.done();
 		await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(2));
-		expect(f.browserDemo).not.toHaveBeenCalled();
+		expect(f.browserDemo.createDraft).not.toHaveBeenCalled();
 		f.begin("failed");
 		f.call("search_knowledge", '{"query":"do not execute"}');
 		f.done("failed", "response.failed");
 		expect(f.search).not.toHaveBeenCalled();
 		expect(f.service.getSnapshot("user", session.sessionId)).toMatchObject({ busy: false, error: "Live の応答が途中で終了しました。" });
+		f.handlers().onClose();
+	});
+
+	it("returns current ledger data separately from the wiki and reports a rejected draft", async () => {
+		const f = fixture();
+		const { sessionId } = await f.start();
+		expect(f.create.mock.calls[0][0].session).toMatchObject({
+			delegation: { responses: { tools: [
+				{ name: "search_knowledge" },
+				{ name: "inspect_demo_ledger" },
+				{ name: "create_demo_draft" },
+			] } },
+		});
+		f.begin("inspect");
+		f.call("inspect_demo_ledger", "{}", "read-ledger");
+		f.done("inspect");
+		await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(2));
+		expect(f.browserDemo.inspect).toHaveBeenCalledExactlyOnceWith(demoId, expect.any(AbortSignal));
+		expect(f.browserDemo.createDraft).not.toHaveBeenCalled();
+		expect(f.search).not.toHaveBeenCalled();
+		expect(f.send).toHaveBeenNthCalledWith(1, {
+			type: "response.item.create",
+			item: {
+				type: "function_call_output", call_id: "read-ledger",
+				output: JSON.stringify({ status: "ledger_read", items: ledger }),
+			},
+		});
+
+		f.browserDemo.createDraft.mockResolvedValueOnce({
+			status: "equipment_unavailable", equipment: "プロジェクター", availability: "予約済み",
+		});
+		f.begin("draft");
+		f.call("create_demo_draft", '{"title":"設計レビュー用","category":"equipment","equipmentId":"projector"}', "reject-draft");
+		f.done("draft");
+		await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(4));
+		expect(f.service.getSnapshot("user", sessionId).activity).toEqual([
+			{ id: "read-ledger", kind: "browser", status: "done", summary: "台帳で備品の空きを確認" },
+			{ id: "reject-draft", kind: "browser", status: "error", summary: "「プロジェクター」は予約済みです。下書きの作成を見送りました。" },
+		]);
 		f.handlers().onClose();
 	});
 

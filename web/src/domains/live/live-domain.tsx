@@ -208,9 +208,14 @@ export default function LiveDomain() {
 								操作先を開く{" "}
 								<ExternalLink className="icon" aria-hidden="true" />
 							</a>
-							<p>
-								「備品貸出カテゴリで、会議用マイクという件名の下書きを作って」と話すか入力します。
-							</p>
+							<ol
+								className="live-demo-steps"
+								aria-label="備品貸出デモで試す質問"
+							>
+								<li>「台帳の使い方と、貸出期間、マイクの付属品を教えて」</li>
+								<li>「マイクとプロジェクターは、今どちらが借りられる？」</li>
+								<li>「空いている方で『設計レビュー用』の下書きを作って」</li>
+							</ol>
 						</div>
 					) : null}
 					{session.toolError ? (

@@ -31,6 +31,7 @@ import { createRequestLogger } from "../middleware/request-logger";
 import { rateLimiter } from "../middleware/rate-limiter";
 import { createAzureOpenAiProviderFromAppEnv } from "../providers/azureOpenAiProviderFactory";
 import { createOpenAiLiveProvider } from "../providers/OpenAiLiveProvider";
+import { RuriEmbeddingProvider } from "../providers/RuriEmbeddingProvider";
 import type {
 	EmbeddingProvider,
 	LlmProvider,
@@ -99,14 +100,10 @@ function createAgenticLogger(debug: boolean) {
 	};
 }
 
-class UnconfiguredProvider implements LlmProvider, EmbeddingProvider {
+class UnconfiguredLlmProvider implements LlmProvider {
 	constructor(private readonly reason: string) {}
 
 	async chatCompletion(): Promise<never> {
-		throw new Error(this.reason);
-	}
-
-	async createEmbedding(): Promise<never> {
 		throw new Error(this.reason);
 	}
 }
@@ -166,19 +163,23 @@ async function createRuntime(): Promise<AppRuntime> {
 	const wikiBlobSyncer = createWikiBlobSyncer(env);
 	await wikiBlobSyncer?.pull({ force: true });
 
-	let provider: LlmProvider & EmbeddingProvider;
+	let llmProvider: LlmProvider;
 	try {
-		provider = createAzureOpenAiProviderFromAppEnv(env);
+		llmProvider = createAzureOpenAiProviderFromAppEnv(env);
 	} catch (error) {
-		provider = new UnconfiguredProvider(
+		llmProvider = new UnconfiguredLlmProvider(
 			error instanceof Error
 				? error.message
 				: "Azure OpenAI is not configured in environment variables.",
 		);
 	}
 
-	const sourceRepository = new SourceRepository(dbRuntime.client, provider);
-	const retriever = new SourceRetriever(sourceRepository, provider);
+	const embeddingProvider = new RuriEmbeddingProvider();
+	const sourceRepository = new SourceRepository(
+		dbRuntime.client,
+		embeddingProvider,
+	);
+	const retriever = new SourceRetriever(sourceRepository, embeddingProvider);
 	const configuredWebSearch = createConfiguredWebSearchProvider(env);
 	const evidenceCollector = new SearchEvidenceCollector({
 		retriever,
@@ -219,7 +220,8 @@ async function createRuntime(): Promise<AppRuntime> {
 				});
 				const toolRegistry = new AgenticToolRegistry({
 					sourceRepository,
-					createEmbedding: (input) => provider.createEmbedding(input),
+					createEmbedding: (input) =>
+						embeddingProvider.createEmbedding(input, "query"),
 					readWikiPage: async (slug) => {
 						await wikiBlobSyncer?.pull();
 						return readPage(env.contentRoot, slug);
@@ -253,8 +255,8 @@ async function createRuntime(): Promise<AppRuntime> {
 	return {
 		env,
 		dbRuntime,
-		llmProvider: provider,
-		embeddingProvider: provider,
+		llmProvider,
+		embeddingProvider,
 		webSearchProvider: configuredWebSearch.provider,
 		webSearchProviderName: configuredWebSearch.providerName,
 		webSearchUnavailableMessage: configuredWebSearch.unavailableMessage,

@@ -124,6 +124,7 @@ describe("SourceRetriever", () => {
 			category: "tech",
 		});
 
+		expect(embeddingProvider.createEmbedding).toHaveBeenCalledWith("biome", "query");
 		expect(breakdown.textResults).toHaveLength(2);
 		expect(breakdown.textResults.map((item) => item.id)).toEqual([
 			"text-1",

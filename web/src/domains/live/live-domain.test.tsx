@@ -141,6 +141,9 @@ it("shows both speakers, sources, typed messages and the scoped demo link, then 
 	const url = new URL((link as HTMLAnchorElement).href);
 	expect(url.pathname).toBe("/live/demo");
 	expect(link).toHaveAttribute("target", "_blank");
+	expect(
+		screen.getByRole("list", { name: "備品貸出デモで試す質問" }),
+	).toHaveTextContent("設計レビュー用");
 	act(peer.finishIce);
 	await waitFor(() => expect(peer.setRemoteDescription).toHaveBeenCalled());
 	expect(api.createLiveSession).toHaveBeenCalledWith(
@@ -301,6 +304,53 @@ it("creates a draft in the visible form and displays the exact title and categor
 	expect(screen.getByRole("status")).toHaveTextContent("下書きができました");
 	expect(screen.getByTestId("draft-title")).toHaveTextContent("会議用マイク");
 	expect(screen.getByTestId("draft-category")).toHaveTextContent("備品貸出");
+	expect(screen.getByTestId("draft-equipment")).toHaveTextContent("指定なし");
+});
+
+it("saves the available item with a fresh revision and preserves the draft when a reserved item is selected", () => {
+	render(<LiveDemoForm demoId={demoId} />);
+	const target = screen.getByTestId(`live-demo-${demoId}`);
+	expect(screen.getByRole("table", { name: "備品一覧" })).toBeInTheDocument();
+	expect(screen.getByTestId("equipment-microphone")).toHaveTextContent(
+		"貸出可",
+	);
+	expect(screen.getByTestId("equipment-projector")).toHaveTextContent(
+		"予約済み",
+	);
+	expect(target).toHaveAttribute("data-draft-revision", "0");
+
+	const title = screen.getByRole("textbox", { name: "件名" });
+	const category = screen.getByRole("combobox", { name: "カテゴリ" });
+	const equipment = screen.getByRole("combobox", { name: "備品" });
+	const save = screen.getByRole("button", { name: "下書きを作成" });
+	fireEvent.change(title, { target: { value: "設計レビュー用" } });
+	fireEvent.change(category, { target: { value: "equipment" } });
+	fireEvent.change(equipment, { target: { value: "microphone" } });
+	fireEvent.click(save);
+	expect(screen.getByTestId("draft-equipment")).toHaveTextContent(
+		"会議用マイク",
+	);
+	expect(target).toHaveAttribute("data-draft-revision", "1");
+
+	fireEvent.change(equipment, { target: { value: "projector" } });
+	fireEvent.click(save);
+	expect(screen.getByRole("alert")).toHaveTextContent("プロジェクター");
+	expect(screen.getByRole("alert")).toHaveTextContent("予約済み");
+	expect(target).toHaveAttribute("data-draft-revision", "1");
+	expect(screen.getByTestId("draft-equipment")).toHaveTextContent(
+		"会議用マイク",
+	);
+
+	fireEvent.change(category, { target: { value: "account" } });
+	fireEvent.click(save);
+	expect(screen.getByRole("alert")).toHaveTextContent("備品貸出");
+	expect(target).toHaveAttribute("data-draft-revision", "1");
+
+	fireEvent.change(category, { target: { value: "equipment" } });
+	fireEvent.change(equipment, { target: { value: "microphone" } });
+	fireEvent.click(save);
+	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+	expect(target).toHaveAttribute("data-draft-revision", "2");
 });
 
 it("reads the tab identifier from the router and asks unbound tabs to open from Live", async () => {

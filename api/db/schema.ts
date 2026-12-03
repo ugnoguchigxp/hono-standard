@@ -6,6 +6,7 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { RURI_EMBEDDING } from "../config/ruriEmbedding";
 
 export const users = sqliteTable(
 	"users",
@@ -59,7 +60,7 @@ export const refreshTokens = sqliteTable(
 	}),
 );
 
-export const EMBEDDING_DIMENSIONS = 1536;
+export const EMBEDDING_DIMENSIONS = RURI_EMBEDDING.dimensions;
 
 export const sources = sqliteTable(
 	"sources",
@@ -109,6 +110,7 @@ export const sourceFragments = sqliteTable(
 		heading: text("heading"),
 		content: text("content").notNull(),
 		embedding: text("embedding", { mode: "json" }).$type<number[]>(),
+		embeddingModel: text("embedding_model"),
 		metadata: text("metadata", { mode: "json" }).default({}).notNull(),
 		createdAt: integer("created_at", { mode: "timestamp_ms" })
 			.$defaultFn(() => new Date())

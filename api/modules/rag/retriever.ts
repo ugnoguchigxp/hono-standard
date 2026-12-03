@@ -265,8 +265,10 @@ export class SourceRetriever {
 		);
 		const vectorResultsPromise = (async () => {
 			try {
-				const embedding =
-					await this.embeddingProvider.createEmbedding(trimmedQuery);
+				const embedding = await this.embeddingProvider.createEmbedding(
+					trimmedQuery,
+					"query",
+				);
 				return await this.sourceRepository.vectorSearchSourceContent(
 					embedding,
 					fetchK,

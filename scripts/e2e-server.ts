@@ -57,12 +57,14 @@ try {
 		await import("../api/app/server");
 	const runtime = await getAppRuntime();
 	try {
-		// The runtime shares this provider with the importer, retriever and chat.
-		Object.assign(runtime.llmProvider, {
+		// Embeddings are shared by the importer and retriever.
+		Object.assign(runtime.embeddingProvider, {
 			createEmbedding: async () => [
 				1,
 				...Array(EMBEDDING_DIMENSIONS - 1).fill(0),
 			],
+		});
+		Object.assign(runtime.llmProvider, {
 			chatCompletion: async (
 				messages: { content: string }[],
 				options?: { temperature?: number },

@@ -27,7 +27,7 @@ Hono backend と React + Vite frontend を同一 origin で動かす、RAG app t
 | `api/modules/auth/` | password hash、JWT、cookie、auth service |
 | `api/modules/sources/` | Markdown ingestion、source repository |
 | `api/modules/rag/` | source retriever、search evidence |
-| `api/providers/` | LLM / embedding provider interface と Azure OpenAI 実装 |
+| `api/providers/` | チャットモデル、Ruri 埋め込み、外部検索のアダプター |
 | `api/middleware/auth.ts` | protected API middleware |
 | `web/src/` | React frontend |
 | `shared/schemas/` | frontend/backend で共有する Zod schema と API object type |
@@ -68,14 +68,14 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 `RAG/live` の `/live` は、`gpt-live-1.1` と WebRTC を使う音声チャットです。ログインして「音声を開始」を選ぶと、あなたと AI の発言が同じ画面に文字で表示されます。接続中は文字で入力することもできます。文字起こしは画面を開いている間に表示します。
 
 1. セットアップ手順に沿って DB とログインユーザーを用意します。`.env` の `OPENAI_API_KEY` に GPT-Live を利用できる OpenAI プロジェクトキーを設定します。委譲先のモデルは `LIVE_RESPONSES_MODEL` で変更できます。既定は `gpt-5.6-terra` です。
-2. 検索を試す場合は `CONTENT_ROOT/pages/<category>/` に Markdown を入れて `bun run import:markdown` を実行します。既定の `CONTENT_ROOT` なら、[デモ用の備品貸出ガイド](docs/live-demo-knowledge.md)を `wiki-knowledge/pages/demo/equipment-loan.md` にコピーして取り込めます。全文検索は OpenAI の音声用キーだけでも使えます。既存の Azure 埋め込み設定がある場合はベクトル検索も使います。
+2. 検索を試す場合は `CONTENT_ROOT/pages/<category>/` に Markdown を入れて `bun run import:markdown` を実行します。備品貸出デモでは、台帳の操作ガイド、貸出ルール、マイクの付属品の3資料を取り込めます。取り込み時に Ruri が文書の埋め込みを作ります。 [備品貸出デモ](examples/equipment-loan/README.md)
 3. アプリを localhost または HTTPS で開いてログインし、ヘッダーの「Live」を選びます。「こんにちは」から始めて、「登録資料では備品貸出期間は何日ですか」と聞きます。資料が必要なときにエージェントが SQLite を検索し、根拠を音声で返します。参照先は「検索・ブラウザ操作」に表示されます。
 
 ### 起動済みのブラウザで申請の下書きを作る
 
 1. アプリと同じマシンで起動済みの Chrome の `chrome://inspect/#remote-debugging` からリモートデバッグを有効にし、`LIVE_BROWSER_CDP=chrome` を設定します。すでにループバックのデバッグエンドポイントがある場合は、その URL を指定できます。Chrome に接続許可のダイアログが出たら許可します。 [Playwright の CDP 接続](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)
 2. `APP_URL` と同じオリジンで `/live` を開きます。たとえば既定値なら `http://localhost:5173/live` を使います。「操作先を開く」で専用タブを1枚開きます。
-3. 音声を開始して「備品貸出カテゴリで、会議用マイクという件名の下書きを作って」と話すか入力します。Playwright が専用タブを見つけ、件名とカテゴリを入力して「下書きを作成」を押します。できあがった下書きはデモタブ上で確認できます。会話を終えるには「音声を終了」を選びます。
+3. 音声を開始して「マイクとプロジェクターは、今どちらが借りられる？」と話すか入力します。Playwright が台帳で状態を確認します。続けて「空いている方で『設計レビュー用』の下書きを作って」と頼むと、Playwright が件名・カテゴリ・備品を入力して「下書きを作成」を押します。できあがった下書きは操作先タブで確認できます。会話を終えるには「音声を終了」を選びます。
 
 Live のセッションと検索・操作履歴は実行中のアプリ内に保持します。デモフォームの下書きはブラウザ内に保持し、再読み込みすると消えます。別ホストで配信する場合は、その配信先のオリジンを `APP_URL` に設定します。既存の開発サーバーと並行して試す場合は、たとえば `APP_URL=http://localhost:5175` を設定して `bun run dev --port 5175` で起動します。
 
@@ -88,10 +88,9 @@ Live のセッションと検索・操作履歴は実行中のアプリ内に保
 | `NODE_ENV` | no | `development` / `test` / `production` | `development` |
 | `DATABASE_URL` | no | SQLite database file path | `data/sqlite.db` |
 | `CONTENT_ROOT` | no | Markdown source root。`pages/<category>/*.md` を index する | `./wiki-knowledge` |
-| `AZURE_OPENAI_ENDPOINT` | chat/embedding yes | Azure OpenAI endpoint | none |
-| `AZURE_OPENAI_API_KEY` | chat/embedding yes | Azure OpenAI API key | none |
+| `AZURE_OPENAI_ENDPOINT` | text chat yes | Azure OpenAI endpoint | none |
+| `AZURE_OPENAI_API_KEY` | text chat yes | Azure OpenAI API key | none |
 | `AZURE_OPENAI_DEPLOYMENT` | no | chat completion deployment | `gpt-4o-mini` |
-| `AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT` | no | embedding deployment。1536 dimensions が必要 | `text-embedding-3-small` |
 | `OPENAI_API_KEY` | Live yes | GPT-Live を利用できる OpenAI プロジェクトキー | none |
 | `LIVE_RESPONSES_MODEL` | no | Live の委譲先 Responses モデル | `gpt-5.6-terra` |
 | `LIVE_BROWSER_CDP` | browser demo yes | `chrome`、`msedge`、またはループバック上の CDP URL | none |
@@ -188,6 +187,15 @@ Delivery の必須 Gate、リスクに応じて追加する mutation / performan
 - `/api/sources/*`, `/api/search`, `/api/chat` は login が必要です。
 - `CONTENT_ROOT/pages/<category>/*.md` を `bun run import:markdown` または `/api/sources/reindex` で index します。
 - 全文検索は FTS5 と日本語の部分一致を組み合わせます。ベクトル検索はカテゴリで絞り込んだ埋め込みに対してコサイン類似度を計算します。検索コストは候補数に比例するため、ローカル利用や小規模な文書集合を想定しています。
-- Azure OpenAI が未設定でも全文検索 API は動きます。embedding と chat response には Azure OpenAI の設定が必要です。
+- ベクトル検索は Ruri v3 の最小モデル `cl-nagoya/ruri-v3-30m` の8ビット ONNX 版を使います。最初の埋め込み生成時に約37 MBのモデルとトークナイザーを取得し、`data/ruri-models/` にキャッシュします。以降はキャッシュから読み込み、オフラインで埋め込みを生成できます。 [Ruri モデルカード](https://huggingface.co/cl-nagoya/ruri-v3-30m) [ONNX ファイル一覧](https://huggingface.co/onnx-community/ruri-v3-30m-ONNX/tree/main/onnx)
 - 既存の SQLite 版の認証 DB には RAG のテーブルを追加できます。PostgreSQL 版から文書を利用する場合は、Markdown 原本を SQLite 版で再取り込みしてください。
 - clone 後は `package.json` の name / description、README、`.env.example`、DB ファイルのパス、cookie/CORS/security 設定を利用先に合わせて見直してください。
+
+### 既存の埋め込みを Ruri に切り替える
+
+```bash
+bun run db:migrate
+bun run import:markdown
+```
+
+保存済みの文書は移行中も全文検索できます。再取り込みで、旧モデルのベクトルと埋め込み未生成の文書断片を Ruri の256次元ベクトルで埋めます。取り込み結果の `pendingFragmentEmbeddings` が `0` になれば、索引済みの文書断片がすべて切り替わっています。モデルの取得に失敗した場合は、接続を確認して再取り込みすると残りの処理を再開できます。

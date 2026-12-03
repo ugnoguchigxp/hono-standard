@@ -3,10 +3,11 @@ import { z } from "zod";
 import {
 	LIVE_DEMO_CATEGORIES,
 	type LiveActivity,
-	type LiveDraft,
 	liveDraftSchema,
+	liveEquipmentIdSchema,
 } from "../../../shared/schemas/live.schema";
 import type { RetrievedFragment } from "../rag/types";
+import type { BrowserDemo } from "./browser-demo";
 
 const searchTool = {
 	type: "function",
@@ -22,26 +23,82 @@ const searchTool = {
 	},
 } as const satisfies FunctionTool;
 
-const browserTool = {
+const ledgerTool = {
+	type: "function",
+	name: "inspect_demo_ledger",
+	description:
+		"Read the current equipment names, IDs and availability from the loan ledger in the user's demo tab. Use for current availability and to identify equipment before creating a linked draft.",
+	strict: true,
+	parameters: {
+		type: "object",
+		properties: {},
+		required: [],
+		additionalProperties: false,
+	},
+} as const satisfies FunctionTool;
+
+const draftTool = {
 	type: "function",
 	name: "create_demo_draft",
 	description:
-		"Create a reversible request draft in the user's dedicated demo tab. Call only when the user explicitly asks to create a draft and supplies its subject and category. Categories are equipment (備品貸出), account (アカウント), and other (その他).",
+		"Create a reversible request draft in the user's demo tab after an explicit request. Use an equipment ID from the ledger for a specific loan, with category equipment (備品貸出). Use null for equipmentId for a general request without a selected item.",
 	strict: true,
 	parameters: {
 		type: "object",
 		properties: {
 			title: { type: "string" },
 			category: { type: "string", enum: Object.keys(LIVE_DEMO_CATEGORIES) },
+			equipmentId: {
+				anyOf: [
+					{ type: "string", enum: liveEquipmentIdSchema.options },
+					{ type: "null" },
+				],
+			},
 		},
-		required: ["title", "category"],
+		required: ["title", "category", "equipmentId"],
 		additionalProperties: false,
 	},
 } as const satisfies FunctionTool;
 
 export function liveToolSpecs(browserEnabled: boolean): FunctionTool[] {
-	return browserEnabled ? [searchTool, browserTool] : [searchTool];
+	return browserEnabled ? [searchTool, ledgerTool, draftTool] : [searchTool];
 }
+
+const toolActivity = new Map<
+	string,
+	{
+		kind: LiveActivity["kind"];
+		running: string;
+		failure: string;
+	}
+>([
+	[
+		searchTool.name,
+		{
+			kind: "search",
+			running: "登録資料を検索しています",
+			failure: "ナレッジを検索できませんでした。",
+		},
+	],
+	[
+		ledgerTool.name,
+		{
+			kind: "browser",
+			running: "操作先タブで備品の空きを確認しています",
+			failure:
+				"台帳を読めませんでした。起動済みの Chrome で操作先タブを1枚開いてください。",
+		},
+	],
+	[
+		draftTool.name,
+		{
+			kind: "browser",
+			running: "操作先タブで下書きを作成しています",
+			failure:
+				"下書きを確認できませんでした。起動済みの Chrome で操作先タブを1枚開いてください。",
+		},
+	],
+]);
 
 export const liveToolCallSchema = z.object({
 	type: z.literal("function_call"),
@@ -53,16 +110,11 @@ export const liveToolCallSchema = z.object({
 const searchArgsSchema = z.strictObject({
 	query: z.string().trim().min(1).max(200),
 });
-
-type RunDraft = (
-	demoId: string,
-	draft: LiveDraft,
-	signal: AbortSignal,
-) => Promise<{ title: string; category: string }>;
+const ledgerArgsSchema = z.strictObject({});
 
 export type LiveToolDeps = {
 	search: (query: string) => Promise<RetrievedFragment[]>;
-	browserDemo?: RunDraft;
+	browserDemo?: BrowserDemo;
 };
 
 export async function runLiveTool(
@@ -74,22 +126,16 @@ export async function runLiveTool(
 		publish(item: LiveActivity): void;
 	},
 ): Promise<unknown> {
-	if (call.name !== searchTool.name && call.name !== browserTool.name) {
+	const activity = toolActivity.get(call.name);
+	if (!activity) {
 		return { status: "error", message: "この操作は利用できません。" };
 	}
-	const kind = call.name === searchTool.name ? "search" : "browser";
+	const { kind, failure } = activity;
 	const item = { id: call.call_id, kind } as const;
-	const failure =
-		kind === "search"
-			? "ナレッジを検索できませんでした。"
-			: "下書きを確認できませんでした。起動済みの Chrome で操作先タブを1枚開いてください。";
 	context.publish({
 		...item,
 		status: "running",
-		summary:
-			kind === "search"
-				? "登録資料を検索しています"
-				: "操作先タブで下書きを作成しています",
+		summary: activity.running,
 	});
 
 	try {
@@ -125,18 +171,37 @@ export async function runLiveTool(
 		if (!context.demoId || !deps.browserDemo) {
 			throw new Error("Browser demo is unavailable.");
 		}
-		const draft = await deps.browserDemo(
+		if (call.name === ledgerTool.name) {
+			ledgerArgsSchema.parse(args);
+			const items = await deps.browserDemo.inspect(
+				context.demoId,
+				context.signal,
+			);
+			context.signal.throwIfAborted();
+			context.publish({
+				...item,
+				status: "done",
+				summary: "台帳で備品の空きを確認",
+			});
+			return { status: "ledger_read", items };
+		}
+		const draft = await deps.browserDemo.createDraft(
 			context.demoId,
 			liveDraftSchema.parse(args),
 			context.signal,
 		);
 		context.signal.throwIfAborted();
+		if (draft.status === "equipment_unavailable") {
+			const summary = `「${draft.equipment}」は${draft.availability}です。下書きの作成を見送りました。`;
+			context.publish({ ...item, status: "error", summary });
+			return { ...draft, message: summary };
+		}
 		context.publish({
 			...item,
 			status: "done",
 			summary: `「${draft.title}」の下書きを作成`,
 		});
-		return { status: "draft_created", ...draft };
+		return draft;
 	} catch {
 		context.publish({ ...item, status: "error", summary: failure });
 		return { status: "error", message: failure };

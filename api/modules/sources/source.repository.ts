@@ -6,11 +6,13 @@ import {
 	eq,
 	gt,
 	inArray,
+	isNotNull,
 	notInArray,
 	or,
 	sql,
 	type SQL,
 } from "drizzle-orm";
+import { RURI_EMBEDDING_ID } from "../../config/ruriEmbedding";
 import type { AppDatabase, AppDatabaseClient } from "../../db";
 import type { EmbeddingProvider } from "../../providers/types";
 import {
@@ -55,6 +57,8 @@ export type PendingSourceFragmentEmbedding = {
 	content: string;
 	createdAt: Date;
 };
+
+const pendingEmbedding = sql`(${sourceFragments.embedding} IS NULL OR ${sourceFragments.embeddingModel} IS NOT ${RURI_EMBEDDING_ID})`;
 
 function defaultHash(input: string): string {
 	return createHash("sha256").update(input).digest("hex");
@@ -204,6 +208,18 @@ export class SourceRepository {
 		}
 	}
 
+	private async refreshSourceEmbeddings(sourceId: string): Promise<void> {
+		const pending = await this.db.read
+			.select({ id: sourceFragments.id, content: sourceFragments.content })
+			.from(sourceFragments)
+			.where(and(eq(sourceFragments.sourceId, sourceId), pendingEmbedding));
+		for (const fragment of pending) {
+			const embedding = await this.tryEmbed(fragment.content);
+			if (embedding)
+				await this.updateSourceFragmentEmbedding(fragment.id, embedding);
+		}
+	}
+
 	async upsertSourceDocument(params: UpsertSourceParams): Promise<string> {
 		const embedFragments = params.embedFragments ?? true;
 		const contentHash =
@@ -231,24 +247,30 @@ export class SourceRepository {
 				.get();
 
 		const existing = await this.db.write.execute(updateUnchanged);
-		if (existing) return existing.id;
+		if (existing) {
+			if (embedFragments) await this.refreshSourceEmbeddings(existing.id);
+			return existing.id;
+		}
 
-		const chunks = await Promise.all(
-			chunkSourceDocument(params).map(async (chunk) => ({
+		const chunks: Omit<typeof sourceFragments.$inferInsert, "sourceId">[] = [];
+		for (const chunk of chunkSourceDocument(params)) {
+			const embedding = embedFragments
+				? await this.tryEmbed(chunk.content)
+				: undefined;
+			chunks.push({
 				...chunk,
 				metadata,
-				embedding: embedFragments
-					? await this.tryEmbed(chunk.content)
-					: undefined,
-			})),
-		);
+				embedding,
+				embeddingModel: embedding ? RURI_EMBEDDING_ID : null,
+			});
+		}
 
-		return this.db.write.execute((db) =>
+		const result = await this.db.write.execute((db) =>
 			db.transaction(
 				(tx) => {
 					// Another import may have indexed the same revision while embeddings were pending.
 					const unchanged = updateUnchanged(tx);
-					if (unchanged) return unchanged.id;
+					if (unchanged) return { id: unchanged.id, reused: true };
 
 					const values = {
 						sourceKind: params.sourceKind,
@@ -275,11 +297,14 @@ export class SourceRepository {
 							.values({ ...chunk, sourceId: id })
 							.run();
 					}
-					return id;
+					return { id, reused: false };
 				},
 				{ behavior: "immediate" },
 			),
 		);
+		if (result.reused && embedFragments)
+			await this.refreshSourceEmbeddings(result.id);
+		return result.id;
 	}
 
 	async deleteSourceByUri(uri: string): Promise<void> {
@@ -339,7 +364,7 @@ export class SourceRepository {
 	async countPendingSourceFragmentEmbeddings(
 		sourceKinds: SourceKind[] = ["wiki"],
 	): Promise<number> {
-		const conditions: SQL[] = [sql`${sourceFragments.embedding} IS NULL`];
+		const conditions: SQL[] = [pendingEmbedding];
 		if (sourceKinds.length > 0) {
 			conditions.push(inArray(sources.sourceKind, sourceKinds));
 		}
@@ -358,7 +383,7 @@ export class SourceRepository {
 		after?: { createdAt: Date; id: string };
 	}): Promise<PendingSourceFragmentEmbedding[]> {
 		const sourceKinds = params.sourceKinds ?? ["wiki"];
-		const conditions: SQL[] = [sql`${sourceFragments.embedding} IS NULL`];
+		const conditions: SQL[] = [pendingEmbedding];
 		if (sourceKinds.length > 0) {
 			conditions.push(inArray(sources.sourceKind, sourceKinds));
 		}
@@ -396,7 +421,10 @@ export class SourceRepository {
 	}
 
 	async createEmbeddingForContent(content: string): Promise<number[]> {
-		const embedding = await this.embeddingProvider.createEmbedding(content);
+		const embedding = await this.embeddingProvider.createEmbedding(
+			content,
+			"document",
+		);
 		this.ensureEmbeddingShape(embedding);
 		return embedding;
 	}
@@ -409,7 +437,7 @@ export class SourceRepository {
 		await this.db.write.execute((db) =>
 			db
 				.update(sourceFragments)
-				.set({ embedding })
+				.set({ embedding, embeddingModel: RURI_EMBEDDING_ID })
 				.where(eq(sourceFragments.id, fragmentId))
 				.run(),
 		);
@@ -424,7 +452,10 @@ export class SourceRepository {
 		this.ensureEmbeddingShape(embedding);
 		const embeddingStr = JSON.stringify(embedding);
 		const similarity = sql<number>`rag_cosine_similarity(${sourceFragments.embedding}, ${embeddingStr})`;
-		const conditions: SQL[] = [sql`${sourceFragments.embedding} IS NOT NULL`];
+		const conditions: SQL[] = [
+			eq(sourceFragments.embeddingModel, RURI_EMBEDDING_ID),
+			isNotNull(sourceFragments.embedding),
+		];
 		if (sourceKinds && sourceKinds.length > 0) {
 			conditions.push(inArray(sources.sourceKind, sourceKinds));
 		}

@@ -68,8 +68,8 @@ describe("CLI contract", () => {
 		expectSuccess(firstRun);
 		expect(parseLastJsonObject(firstRun.stdout)).toMatchObject({
 			ok: true,
-			total: 3,
-			applied: 3,
+			total: 4,
+			applied: 4,
 			skipped: 0,
 		});
 
@@ -77,9 +77,9 @@ describe("CLI contract", () => {
 		expectSuccess(secondRun);
 		expect(parseLastJsonObject(secondRun.stdout)).toMatchObject({
 			ok: true,
-			total: 3,
+			total: 4,
 			applied: 0,
-			skipped: 3,
+			skipped: 4,
 		});
 	});
 

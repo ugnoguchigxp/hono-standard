@@ -35,8 +35,10 @@ export interface ChatDelta {
 /**
  * Embedding プロバイダーインターフェース
  */
+export type EmbeddingPurpose = "query" | "document";
+
 export interface EmbeddingProvider {
-	createEmbedding(input: string): Promise<number[]>;
+	createEmbedding(input: string, purpose: EmbeddingPurpose): Promise<number[]>;
 }
 
 export interface StreamingLlmProvider extends LlmProvider {
