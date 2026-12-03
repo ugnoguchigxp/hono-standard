@@ -23,6 +23,7 @@ Hono backend と React + Vite frontend を同一 origin で動かす、RAG app t
 | `api/routes/sources.route.ts` | Markdown source reindex / category API |
 | `api/routes/search.route.ts` | `/api/search` hybrid retrieval API |
 | `api/routes/chat.route.ts` | `/api/chat` RAG chat API |
+| `api/modules/live/` | GPT-Live のセッション、検索ツール、Playwright デモ |
 | `api/modules/auth/` | password hash、JWT、cookie、auth service |
 | `api/modules/sources/` | Markdown ingestion、source repository |
 | `api/modules/rag/` | source retriever、search evidence |
@@ -62,6 +63,22 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 
 開発サーバーは `http://localhost:5173` で起動します。Vite dev server が frontend を配信し、`/api/*` は Hono に渡されます。
 
+## Live チャットを試す
+
+`RAG/live` の `/live` は、`gpt-live-1.1` と WebRTC を使う音声チャットです。ログインして「音声を開始」を選ぶと、あなたと AI の発言が同じ画面に文字で表示されます。接続中は文字で入力することもできます。文字起こしは画面を開いている間に表示します。
+
+1. セットアップ手順に沿って DB とログインユーザーを用意します。`.env` の `OPENAI_API_KEY` に GPT-Live を利用できる OpenAI プロジェクトキーを設定します。委譲先のモデルは `LIVE_RESPONSES_MODEL` で変更できます。既定は `gpt-5.6-terra` です。
+2. 検索を試す場合は `CONTENT_ROOT/pages/<category>/` に Markdown を入れて `bun run import:markdown` を実行します。既定の `CONTENT_ROOT` なら、[デモ用の備品貸出ガイド](docs/live-demo-knowledge.md)を `wiki-knowledge/pages/demo/equipment-loan.md` にコピーして取り込めます。全文検索は OpenAI の音声用キーだけでも使えます。既存の Azure 埋め込み設定がある場合はベクトル検索も使います。
+3. アプリを localhost または HTTPS で開いてログインし、ヘッダーの「Live」を選びます。「こんにちは」から始めて、「登録資料では備品貸出期間は何日ですか」と聞きます。資料が必要なときにエージェントが SQLite を検索し、根拠を音声で返します。参照先は「検索・ブラウザ操作」に表示されます。
+
+### 起動済みのブラウザで申請の下書きを作る
+
+1. アプリと同じマシンで起動済みの Chrome の `chrome://inspect/#remote-debugging` からリモートデバッグを有効にし、`LIVE_BROWSER_CDP=chrome` を設定します。すでにループバックのデバッグエンドポイントがある場合は、その URL を指定できます。Chrome に接続許可のダイアログが出たら許可します。 [Playwright の CDP 接続](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)
+2. `APP_URL` と同じオリジンで `/live` を開きます。たとえば既定値なら `http://localhost:5173/live` を使います。「操作先を開く」で専用タブを1枚開きます。
+3. 音声を開始して「備品貸出カテゴリで、会議用マイクという件名の下書きを作って」と話すか入力します。Playwright が専用タブを見つけ、件名とカテゴリを入力して「下書きを作成」を押します。できあがった下書きはデモタブ上で確認できます。会話を終えるには「音声を終了」を選びます。
+
+Live のセッションと検索・操作履歴は実行中のアプリ内に保持します。デモフォームの下書きはブラウザ内に保持し、再読み込みすると消えます。別ホストで配信する場合は、その配信先のオリジンを `APP_URL` に設定します。既存の開発サーバーと並行して試す場合は、たとえば `APP_URL=http://localhost:5175` を設定して `bun run dev --port 5175` で起動します。
+
 ## 環境変数
 
 非シークレットの既定値は `api/config/appDefaults.ts` にあります。`.env.example` は local development 向けの値です。
@@ -75,6 +92,9 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 | `AZURE_OPENAI_API_KEY` | chat/embedding yes | Azure OpenAI API key | none |
 | `AZURE_OPENAI_DEPLOYMENT` | no | chat completion deployment | `gpt-4o-mini` |
 | `AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT` | no | embedding deployment。1536 dimensions が必要 | `text-embedding-3-small` |
+| `OPENAI_API_KEY` | Live yes | GPT-Live を利用できる OpenAI プロジェクトキー | none |
+| `LIVE_RESPONSES_MODEL` | no | Live の委譲先 Responses モデル | `gpt-5.6-terra` |
+| `LIVE_BROWSER_CDP` | browser demo yes | `chrome`、`msedge`、またはループバック上の CDP URL | none |
 | `JWT_SECRET` | production yes | JWT signing secret。32 文字以上。production では未設定または dev default のままだと起動しません | dev default |
 | `APP_URL` | no | public origin。cookie secure 既定値と CORS に使う | `http://localhost:5173` |
 | `CORS_ORIGINS` | no | 追加許可 origin。カンマ区切り | `http://localhost:5173` |
@@ -127,6 +147,11 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 | `POST` | `/api/sources/reindex` | Markdown source を再取り込み |
 | `POST` | `/api/search` | local Markdown の hybrid retrieval |
 | `POST` | `/api/chat` | retrieved context を使った chat response |
+| `GET` | `/api/live/config` | 音声とブラウザ操作デモの利用可否 |
+| `POST` | `/api/live/sessions` | WebRTC のセッション作成と SDP 交換 |
+| `GET` | `/api/live/sessions/:sessionId` | 自分の Live セッションの検索・操作履歴 |
+| `POST` | `/api/live/sessions/:sessionId/messages` | 会話中の文字入力を送信 |
+| `DELETE` | `/api/live/sessions/:sessionId` | 音声セッションを終了 |
 
 `/api/auth/me` は access token が必要です。frontend client は 401 を受けると `/api/auth/refresh` を一度試し、成功した場合だけ元の request を再実行します。
 
@@ -158,7 +183,7 @@ Delivery の必須 Gate、リスクに応じて追加する mutation / performan
 
 ## RAG Notes
 
-- このブランチは SQLite 版の `RAG/sqlite` です。RAG の基本機能は `api/` に配置し、frontend/backend 共通 request schema は `shared/schemas/rag.schema.ts` にあります。
+- このブランチは SQLite 版の `RAG/sqlite` を元に Live チャットを追加した `RAG/live` です。RAG の共通 request schema は `shared/schemas/rag.schema.ts` にあります。
 - 認証は optional UI として残しています。Home と Showcase は未ログインでも表示されます。
 - `/api/sources/*`, `/api/search`, `/api/chat` は login が必要です。
 - `CONTENT_ROOT/pages/<category>/*.md` を `bun run import:markdown` または `/api/sources/reindex` で index します。

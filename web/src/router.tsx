@@ -30,6 +30,18 @@ const chatRoute = createRoute({
 	component: renderAppView("chat"),
 });
 
+const liveRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/live",
+	component: renderAppView("live"),
+});
+
+const liveDemoRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/live/demo",
+	component: renderAppView("live-demo"),
+});
+
 const knowledgeRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/knowledge",
@@ -126,6 +138,8 @@ const showcaseRoute = createRoute({
 const routeTree = rootRoute.addChildren([
 	homeRoute,
 	chatRoute,
+	liveRoute,
+	liveDemoRoute,
 	knowledgeRoute,
 	searchRoute,
 	settingsRoute,

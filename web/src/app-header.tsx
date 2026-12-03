@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import {
+	AudioLines,
 	BookOpen,
 	Bot,
 	Database,
@@ -15,6 +16,7 @@ import { defaultShowcaseTableSearch } from "./showcase-table-search";
 export type HeaderActiveItem =
 	| "knowledge"
 	| "chat"
+	| "live"
 	| "search"
 	| "settings"
 	| "admin"
@@ -51,6 +53,10 @@ export function AppHeader({
 					<Link to="/chat" className={menuClass(active === "chat")}>
 						<Bot className="icon" />
 						Chat
+					</Link>
+					<Link to="/live" className={menuClass(active === "live")}>
+						<AudioLines className="icon" />
+						Live
 					</Link>
 					<Link to="/search" className={menuClass(active === "search")}>
 						<Search className="icon" />

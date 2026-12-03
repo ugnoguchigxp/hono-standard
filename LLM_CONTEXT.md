@@ -6,6 +6,7 @@
 
 - Bun runtime上でHono APIとReact/Vite frontendを同一originから提供するtemplate。
 - `RAG/sqlite` はSQLite + FTS5を基盤に、source ingestion、hybrid retrieval、chat、agentic search、artifact、wiki連携を含む。
+- `RAG/live` は `RAG/sqlite` を元に `/live` の音声チャットと `/live/demo` のブラウザ操作デモを追加する。
 - Backend composition rootは `api/app/hono.ts`、Bun server entryは `api/app/server.ts`。
 - Frontend entryは `web/src/main.tsx`、provider構成は `web/src/App.tsx`、route compositionは `web/src/router.tsx`。
 - SQLite/Drizzle runtimeは `api/db/sqlite.ts`、RAG schemaは `api/db/schema.ts`、migration assetsは `drizzle/` に配置される。
@@ -90,6 +91,7 @@ route filesはURL/search/guardとviewの対応を表す。共通transportはcred
 | Retrieval/search | `api/modules/rag/`, `api/routes/search.route.ts`, `shared/schemas/rag.schema.ts` |
 | Chat | `api/modules/chat/`, `api/routes/chat.route.ts`, `web/src/domains/chat/` |
 | Agentic search | `api/modules/agentic-search/`, `api/routes/agentic-search.route.ts`, `web/src/agentic-markdown.ts` |
+| Live chat | `api/modules/live/`, `api/routes/live.route.ts`, `shared/schemas/live.schema.ts`, `web/src/domains/live/` |
 | Artifact/settings | `api/modules/artifacts/`, `api/modules/settings/`, `api/routes/artifacts.route.ts`, `api/routes/settings.route.ts` |
 | Knowledge frontend | `web/src/domains/knowledge/`, `web/src/domains/search/`, `web/src/knowledge-workspace.tsx`, `web/src/api.ts` |
 | SQLite/FTS5 | `api/db/index.ts`, `api/db/schema.ts`, `api/db/migrate*.ts`, `api/cli/migrate.ts`, `drizzle/` |

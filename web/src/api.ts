@@ -288,7 +288,7 @@ const parseErrorMessage = async (response: Response): Promise<string> => {
 	return message;
 };
 
-async function requestJson<T>(
+export async function requestJson<T>(
 	path: string,
 	init?: RequestInitJson,
 ): Promise<T> {

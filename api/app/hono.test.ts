@@ -82,6 +82,18 @@ describe("hono app entry", () => {
 		expect(body.status).toBe("ok");
 	});
 
+	it("requires a login to use Live endpoints", async () => {
+		const requests = [
+			app.request("/api/live/config"),
+			app.request("/api/live/sessions", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ sdp: "v=0" }),
+			}),
+		];
+		for (const response of await Promise.all(requests)) expect(response.status).toBe(401);
+	});
+
 	it("reuses the initialized runtime", async () => {
 		const first = await getAppRuntime();
 		const second = await getAppRuntime();

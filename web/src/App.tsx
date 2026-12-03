@@ -1,6 +1,6 @@
 import { Activity, BookOpen, Brain, Database, GitBranch } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
 	type AuthUser,
 	type SourceHealth,
@@ -24,7 +24,17 @@ import {
 import { SearchDomainSection } from "./domains/search/search-domain";
 import { Button, TextArea } from "./ui";
 
-export type AppViewId = "knowledge" | "chat" | "search" | "settings" | "admin";
+const LiveDomain = lazy(() => import("./domains/live/live-domain"));
+const LiveDemo = lazy(() => import("./domains/live/live-demo"));
+
+export type AppViewId =
+	| "knowledge"
+	| "chat"
+	| "search"
+	| "settings"
+	| "admin"
+	| "live"
+	| "live-demo";
 
 type AppProps = {
 	view: AppViewId;
@@ -204,7 +214,7 @@ export function App({ view }: AppProps) {
 	return (
 		<div className="app-root">
 			<AppHeader
-				active={view}
+				active={view === "live-demo" ? "live" : view}
 				authUser={authUser}
 				busy={busy}
 				onLogout={() => void handleLogout()}
@@ -238,6 +248,17 @@ export function App({ view }: AppProps) {
 						availableCategories={availableCategories}
 						setErrorText={setErrorText}
 					/>
+					{view === "live" || view === "live-demo" ? (
+						<Suspense
+							fallback={
+								<p className="status" role="status">
+									Live を読み込み中…
+								</p>
+							}
+						>
+							{view === "live" ? <LiveDomain /> : <LiveDemo />}
+						</Suspense>
+					) : null}
 					<SearchDomainSection
 						active={view === "search"}
 						busy={busy}

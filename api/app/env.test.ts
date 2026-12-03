@@ -223,3 +223,10 @@ describe("readAppEnv", () => {
 		expect(env.cookieSameSite).toBe("strict");
 	});
 });
+it("parses Live provider settings and rejects non-loopback CDP endpoints", () => {
+	expect(readAppEnv({
+		LIVE_RESPONSES_MODEL: " gpt-5.6-terra ",
+		LIVE_BROWSER_CDP: " chrome ",
+	})).toMatchObject({ liveResponsesModel: "gpt-5.6-terra", liveBrowserCdp: "chrome" });
+	expect(() => readAppEnv({ LIVE_BROWSER_CDP: "ws://example.test:9222" })).toThrow();
+});

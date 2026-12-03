@@ -2,6 +2,7 @@ import path from "node:path";
 import { z } from "zod";
 import { APP_CONFIG_DEFAULTS } from "../config/appDefaults";
 import { AGENTIC_SEARCH_DEFAULTS } from "../modules/agentic-search/constants";
+import { isLiveBrowserEndpoint } from "../modules/live/browser-demo";
 
 const optionalTrimmedString = z.preprocess((value) => {
 	if (typeof value !== "string") return value;
@@ -76,6 +77,11 @@ const EnvSchema = z.object({
 	BRAVE_SEARCH_API_KEY: optionalTrimmedString,
 	OPENAI_API_KEY: optionalTrimmedString,
 	OPENAI_BASE_URL: optionalUrl,
+	LIVE_RESPONSES_MODEL: optionalTrimmedString,
+	LIVE_BROWSER_CDP: optionalTrimmedString.refine(
+		(value) => value === undefined || isLiveBrowserEndpoint(value),
+		"Use chrome, msedge, or a loopback CDP endpoint.",
+	),
 	AZURE_OPENAI_ENDPOINT: optionalUrl,
 	AZURE_OPENAI_API_KEY: optionalTrimmedString,
 	AZURE_OPENAI_DEPLOYMENT: optionalTrimmedString,
@@ -112,6 +118,8 @@ export type AppEnv = {
 	openAiApiKey?: string;
 	openAiCredentialSource: "openai" | "azure" | "none";
 	openAiBaseUrl?: string;
+	liveResponsesModel?: string;
+	liveBrowserCdp?: string;
 	openAiApiVersion?: string;
 	openAiAgenticSearchModel: string;
 	openAiAgenticSearchDebug: boolean;
@@ -271,6 +279,8 @@ export function readAppEnv(env: NodeJS.ProcessEnv = process.env): AppEnv {
 		openAiApiKey,
 		openAiCredentialSource,
 		openAiBaseUrl,
+		liveResponsesModel: parsed.LIVE_RESPONSES_MODEL,
+		liveBrowserCdp: parsed.LIVE_BROWSER_CDP,
 		openAiApiVersion,
 		openAiAgenticSearchModel,
 		openAiAgenticSearchDebug: AGENTIC_SEARCH_DEFAULTS.debug,

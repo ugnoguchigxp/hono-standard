@@ -15,6 +15,8 @@ import { AgenticSearchRunner } from "../modules/agentic-search/runner";
 import { AgenticToolRegistry } from "../modules/agentic-search/tools/registry";
 import type { AgenticSearchResult } from "../modules/agentic-search/types";
 import { AuthService } from "../modules/auth/auth.service";
+import { createBrowserDemo } from "../modules/live/browser-demo";
+import { LiveSessionService } from "../modules/live/live-session.service";
 import { HttpError } from "./http-error";
 import { SearchEvidenceCollector } from "../modules/rag/search-evidence";
 import { SettingsRepository } from "../modules/settings/settings.repository";
@@ -28,6 +30,7 @@ import { requireAdmin, requireAuth } from "../middleware/auth";
 import { createRequestLogger } from "../middleware/request-logger";
 import { rateLimiter } from "../middleware/rate-limiter";
 import { createAzureOpenAiProviderFromAppEnv } from "../providers/azureOpenAiProviderFactory";
+import { createOpenAiLiveProvider } from "../providers/OpenAiLiveProvider";
 import type {
 	EmbeddingProvider,
 	LlmProvider,
@@ -40,6 +43,7 @@ import { createArtifactsRoute } from "../routes/artifacts.route";
 import { createAuthRoute } from "../routes/auth.route";
 import { createChatRoute } from "../routes/chat.route";
 import { createHealthRoute } from "../routes/health.route";
+import { createLiveRoute } from "../routes/live.route";
 import { createReadyRoute } from "../routes/ready.route";
 import { createSearchRoute } from "../routes/search.route";
 import { createSettingsRoute } from "../routes/settings.route";
@@ -526,6 +530,13 @@ app.use(
 	}),
 );
 app.use(
+	"/api/live/*",
+	requireAuth({
+		env: runtime.env,
+		authService: runtime.authService,
+	}),
+);
+app.use(
 	"/api/artifacts/*",
 	requireAuth({
 		env: runtime.env,
@@ -591,6 +602,30 @@ app.route(
 		settingsRepository: runtime.settingsRepository,
 	}),
 );
+const liveApp = app.route(
+	"/api/live",
+	createLiveRoute(
+		new LiveSessionService({
+			provider:
+				runtime.env.openAiCredentialSource === "openai" &&
+				runtime.env.openAiApiKey
+					? createOpenAiLiveProvider(runtime.env.openAiApiKey)
+					: undefined,
+			responsesModel: runtime.env.liveResponsesModel ?? "gpt-5.6-terra",
+			search: (query) =>
+				runtime.retriever.retrieve(query, {
+					topK: 4,
+					enableTrigramFallback: true,
+				}),
+			browserDemo: runtime.env.liveBrowserCdp
+				? createBrowserDemo({
+						endpoint: runtime.env.liveBrowserCdp,
+						appUrl: runtime.env.appUrl,
+					})
+				: undefined,
+		}),
+	),
+);
 app.route(
 	"/api/artifacts",
 	createArtifactsRoute({
@@ -616,4 +651,4 @@ app.get("*", async (c) => {
 });
 
 export default app;
-export type AppType = typeof app;
+export type AppType = typeof liveApp;
