@@ -9,13 +9,16 @@ import {
 describe("SSG build helpers", () => {
 	it("injects rendered markup into the client template", () => {
 		expect(
-			injectSsrHtml('<div id="root"><!--ssr-outlet--></div>', "<main>Home</main>"),
-		).toBe('<div id="root"><main>Home</main></div>');
+			injectSsrHtml(
+				'<div id="root"><!--ssr-outlet--></div>',
+				"<main>Home</main>",
+			),
+		).toBe('<div id="root" data-static-render><main>Home</main></div>');
 	});
 
 	it("requires the SSR outlet marker", () => {
 		expect(() => injectSsrHtml("<html></html>", "content")).toThrow(
-			/ssr-outlet/,
+			/SSR outlet/,
 		);
 	});
 

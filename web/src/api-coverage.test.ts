@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	ApiResponseFormatError,
+	ApiStatusError,
 	fetchMe,
 	fetchProtectedProfile,
 	login,
@@ -40,37 +42,46 @@ describe("web API client", () => {
 			}),
 		).resolves.toEqual({ user });
 
-		const [input, init] = fetchMock.mock.calls[0]!;
-		expect(getRequestPath(input)).toBe("/api/auth/login");
+		const firstCall = fetchMock.mock.calls[0];
+		expect(firstCall).toBeDefined();
+		const [input, init] = firstCall ?? [];
+		expect(input).toBeDefined();
+		expect(getRequestPath(input ?? "")).toBe("/api/auth/login");
 		expect(init?.method).toBe("POST");
-		expect(JSON.parse(init?.body as string)).toEqual({
+		expect(JSON.parse(String(init?.body))).toEqual({
 			email: user.email,
 			password: "password123456",
 		});
 	});
 
-	it("logs out and accepts an empty success payload", async () => {
+	it("logs out and validates the success response", async () => {
 		const fetchMock = vi.fn(
 			async (_input: RequestInfo | URL, _init?: RequestInit) =>
-				Response.json({ success: true }),
+				Response.json({ ok: true }),
 		);
 		vi.stubGlobal("fetch", fetchMock);
 
 		await expect(logout()).resolves.toBeUndefined();
-		expect(getRequestPath(fetchMock.mock.calls[0]![0])).toBe(
+		expect(getRequestPath(fetchMock.mock.calls[0]?.[0] ?? "")).toBe(
 			"/api/auth/logout",
 		);
 	});
 
 	it("returns the current user from a successful session response", async () => {
-		vi.stubGlobal("fetch", vi.fn(async () => Response.json({ user })));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({ user })),
+		);
 
 		await expect(fetchMe()).resolves.toEqual(user);
 	});
 
 	it("returns a protected profile", async () => {
 		const profile = { email: user.email, role: user.role };
-		vi.stubGlobal("fetch", vi.fn(async () => Response.json({ profile })));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({ profile })),
+		);
 
 		await expect(fetchProtectedProfile()).resolves.toEqual(profile);
 	});
@@ -97,6 +108,78 @@ describe("web API client", () => {
 		await expect(logout()).rejects.toThrow("Request failed: 503");
 	});
 
+	it("falls back to the HTTP status when JSON has no message", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({}, { status: 418 })),
+		);
+
+		await expect(logout()).rejects.toThrow("Request failed: 418");
+	});
+
+	it.each([
+		[
+			"missing required properties",
+			() => Response.json({ user: { id: user.id } }),
+		],
+		["invalid role", () => Response.json({ user: { ...user, role: "owner" } })],
+		["malformed JSON", () => new Response("{")],
+		["unexpected JSON", () => Response.json(null)],
+	])("rejects a successful login response with %s", async (_name, response) => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => response()),
+		);
+		await expect(
+			login({ email: user.email, password: "password123456" }),
+		).rejects.toBeInstanceOf(ApiResponseFormatError);
+	});
+
+	it("rejects an invalid protected profile response", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({ profile: { email: user.email, role: "owner" } }),
+			),
+		);
+		await expect(fetchProtectedProfile()).rejects.toBeInstanceOf(
+			ApiResponseFormatError,
+		);
+	});
+
+	it("distinguishes an unauthorized response from a connection failure", async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({ message: "Unauthorized" }, { status: 401 }),
+			)
+			.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+		const credentials = { email: user.email, password: "password123456" };
+		try {
+			await login(credentials);
+			expect.unreachable("Expected HTTP 401");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiStatusError);
+			expect(error).toMatchObject({ status: 401 });
+		}
+		await expect(login(credentials)).rejects.toBeInstanceOf(TypeError);
+	});
+
+	it("does not dispatch unauthorized events outside a browser", async () => {
+		vi.stubGlobal("window", undefined);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) =>
+				getRequestPath(input) === "/api/auth/refresh"
+					? new Response(null, { status: 401 })
+					: Response.json({ message: "Unauthorized" }, { status: 401 }),
+			),
+		);
+
+		await expect(fetchProtectedProfile()).rejects.toThrow("Unauthorized");
+	});
+
 	it("refreshes once and retries a protected request", async () => {
 		const profile = { email: user.email, role: user.role };
 		let protectedRequests = 0;
@@ -113,7 +196,9 @@ describe("web API client", () => {
 		vi.stubGlobal("fetch", fetchMock);
 
 		await expect(fetchProtectedProfile()).resolves.toEqual(profile);
-		expect(fetchMock.mock.calls.map(([input]) => getRequestPath(input))).toEqual([
+		expect(
+			fetchMock.mock.calls.map(([input]) => getRequestPath(input)),
+		).toEqual([
 			"/api/protected/profile",
 			"/api/auth/refresh",
 			"/api/protected/profile",

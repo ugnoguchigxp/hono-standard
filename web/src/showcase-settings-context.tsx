@@ -1,11 +1,11 @@
 import {
+	type CSSProperties,
 	createContext,
+	type ReactNode,
 	useContext,
 	useEffect,
 	useMemo,
 	useState,
-	type CSSProperties,
-	type ReactNode,
 } from "react";
 
 const STORAGE_KEY = "hono-standard.showcase.settings.v1";
@@ -398,12 +398,18 @@ export function ShowcaseSettingsProvider({
 }: {
 	children: ReactNode;
 }) {
-	const [settings, setSettings] =
-		useState<ShowcaseSettings>(readStoredSettings);
+	const [settings, setSettings] = useState<ShowcaseSettings>(defaultSettings);
+	const [loaded, setLoaded] = useState(false);
 
 	useEffect(() => {
-		window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-	}, [settings]);
+		setSettings(readStoredSettings());
+		setLoaded(true);
+	}, []);
+
+	useEffect(() => {
+		if (loaded)
+			window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+	}, [loaded, settings]);
 
 	const showcaseStyle = useMemo(() => getShowcaseStyle(settings), [settings]);
 

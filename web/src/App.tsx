@@ -3,19 +3,25 @@ import { RouterProvider } from "@tanstack/react-router";
 import { router as defaultRouter } from "./router";
 import { ShowcaseSettingsProvider } from "./showcase-settings-context";
 
-const queryClient = new QueryClient({
-	defaultOptions: {
-		queries: {
-			retry: false,
+export function createAppQueryClient() {
+	return new QueryClient({
+		defaultOptions: {
+			queries: {
+				retry: false,
+			},
 		},
-	},
-});
+	});
+}
 
-type AppProps = {
+const defaultQueryClient = createAppQueryClient();
+
+export function App({
+	queryClient = defaultQueryClient,
+	router = defaultRouter,
+}: {
+	queryClient?: QueryClient;
 	router?: typeof defaultRouter;
-};
-
-export function App({ router = defaultRouter }: AppProps) {
+} = {}) {
 	return (
 		<QueryClientProvider client={queryClient}>
 			<ShowcaseSettingsProvider>

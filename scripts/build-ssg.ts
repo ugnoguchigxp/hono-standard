@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SSR_OUTLET = "<!--ssr-outlet-->";
+const SSR_OUTLET = '<div id="root"><!--ssr-outlet--></div>';
 const PUBLIC_ROUTES = ["/", "/showcase", "/login"] as const;
 
 type RenderModule = {
@@ -11,9 +11,12 @@ type RenderModule = {
 
 export function injectSsrHtml(template: string, renderedHtml: string): string {
 	if (!template.includes(SSR_OUTLET)) {
-		throw new Error(`Client HTML template is missing ${SSR_OUTLET}.`);
+		throw new Error("Client HTML template is missing the root SSR outlet.");
 	}
-	return template.replace(SSR_OUTLET, renderedHtml);
+	return template.replace(
+		SSR_OUTLET,
+		() => `<div id="root" data-static-render>${renderedHtml}</div>`,
+	);
 }
 
 export function routeOutputPath(outputRoot: string, route: string): string {
