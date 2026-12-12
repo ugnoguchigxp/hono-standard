@@ -32,10 +32,6 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const isUnauthorizedError = (error: unknown): boolean =>
-	error instanceof Error &&
-	(error.message === "Unauthorized" || error.message.includes("401"));
-
 export function useAuth() {
 	const value = useContext(AuthContext);
 	if (!value) {
@@ -58,7 +54,7 @@ export function AuthProvider({
 	const meQuery = useCurrentUserQuery(sessionCheckEnabled);
 
 	useEffect(() => {
-		if (meQuery.error && !isUnauthorizedError(meQuery.error)) {
+		if (meQuery.error) {
 			setErrorText(
 				meQuery.error instanceof Error
 					? meQuery.error.message
@@ -83,7 +79,13 @@ export function AuthProvider({
 			await navigate({ to: variables.redirectTo ?? "/" });
 		},
 		onError: (error) => {
-			setErrorText(error instanceof Error ? error.message : "Login failed.");
+			setErrorText(
+				error instanceof TypeError
+					? "ログインに接続できませんでした。もう一度お試しください。"
+					: error instanceof Error
+						? error.message
+						: "Login failed.",
+			);
 		},
 	});
 

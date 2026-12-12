@@ -325,6 +325,14 @@
 		@apply mt-2 text-[13px] font-bold text-muted-strong;
 	}
 
+	.auth-field-error {
+		@apply m-0 text-sm text-danger;
+	}
+
+	.auth-input-wrap:has(input[aria-invalid="true"]) {
+		@apply border-danger;
+	}
+
 	.auth-input-wrap {
 		@apply flex min-h-11 items-center gap-2.5 rounded-control border border-border-strong bg-surface px-3 text-[#667382];
 	}
@@ -355,7 +363,7 @@
 		@apply opacity-65;
 	}
 
-	.showcase-shell {
+	:root {
 		--showcase-accent: var(--color-brand);
 		--showcase-accent-strong: var(--color-brand-strong);
 		--showcase-accent-soft: var(--color-brand-soft);
@@ -393,6 +401,9 @@
 		--showcase-font-size-small: 13px;
 		--showcase-heading-size: 24px;
 		--showcase-card-title-size: 18px;
+	}
+
+	.showcase-shell {
 		@apply pb-24 pt-12;
 		background: var(--showcase-page);
 		color: var(--showcase-ink);

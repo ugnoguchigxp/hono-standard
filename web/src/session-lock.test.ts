@@ -13,7 +13,7 @@ function installBrowserLock() {
 }
 
 const session = {
-	id: "test",
+	id: "6da56336-44fe-4a16-8a5a-ec0796d73cda",
 	email: "test@example.com",
 	displayName: "Test",
 	role: "member",

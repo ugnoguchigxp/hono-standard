@@ -1,7 +1,11 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../test/render-with-providers";
-import { authMeQueryKey, UNAUTHORIZED_EVENT_NAME } from "./api";
+import {
+	authMeQueryKey,
+	protectedProfileQueryKey,
+	UNAUTHORIZED_EVENT_NAME,
+} from "./api";
 import { AuthProvider, useAuth } from "./auth-context";
 
 const routerMocks = vi.hoisted(() => ({
@@ -79,7 +83,7 @@ describe("AuthProvider", () => {
 			.fn()
 			.mockResolvedValueOnce(Response.json({ user }))
 			.mockResolvedValueOnce(Response.json({ user }))
-			.mockResolvedValueOnce(Response.json({ success: true }));
+			.mockResolvedValueOnce(Response.json({ ok: true }));
 		vi.stubGlobal("fetch", fetchMock);
 		const { queryClient, user: interaction } = renderWithProviders(
 			<AuthProvider sessionCheckEnabled={false}>
@@ -154,6 +158,60 @@ describe("AuthProvider", () => {
 		expect(routerMocks.navigate).not.toHaveBeenCalled();
 	});
 
+	it("shows retry guidance for failed login connections", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+		);
+		const { user } = renderWithProviders(
+			<AuthProvider sessionCheckEnabled={false}>
+				<AuthProbe />
+			</AuthProvider>,
+		);
+		await user.click(screen.getByRole("button", { name: "Login" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("error")).toHaveTextContent(
+				"もう一度お試しください。",
+			),
+		);
+		expect(routerMocks.navigate).not.toHaveBeenCalled();
+	});
+
+	it("drops the previous profile after a login with an invalid success body", async () => {
+		const previousUser = {
+			id: "a1a1a1a1-a1a1-41a1-a1a1-a1a1a1a1a1a1",
+			email: "previous@example.com",
+			displayName: "Previous User",
+			role: "member",
+		};
+		const previousProfileKey = [...protectedProfileQueryKey, previousUser.id];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({ user: { role: "owner" } })),
+		);
+		const { queryClient, user } = renderWithProviders(
+			<AuthProvider sessionCheckEnabled={false}>
+				<AuthProbe />
+			</AuthProvider>,
+		);
+		act(() => {
+			queryClient.setQueryData(authMeQueryKey, previousUser);
+			queryClient.setQueryData(previousProfileKey, {
+				email: previousUser.email,
+			});
+		});
+
+		await user.click(screen.getByRole("button", { name: "Login" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("error")).toHaveTextContent(
+				"Invalid API response.",
+			),
+		);
+		expect(queryClient.getQueryData(authMeQueryKey)).toBeNull();
+		expect(queryClient.getQueryData(previousProfileKey)).toBeUndefined();
+		expect(routerMocks.navigate).not.toHaveBeenCalled();
+	});
+
 	it("loads the current session and reacts to unauthorized notifications", async () => {
 		const user = {
 			id: "a1a1a1a1-a1a1-41a1-a1a1-a1a1a1a1a1a1",
@@ -207,7 +265,7 @@ describe("AuthProvider", () => {
 
 	it("keeps the session on logout failure, displays an error, and allows retry", async () => {
 		const session = {
-			id: "alice",
+			id: "3a18897e-506a-4df0-bcc6-c9f5ba466a84",
 			email: "alice@example.com",
 			displayName: "Alice",
 			role: "member",
@@ -218,7 +276,7 @@ describe("AuthProvider", () => {
 			.mockResolvedValueOnce(
 				Response.json({ message: "Unavailable" }, { status: 503 }),
 			)
-			.mockResolvedValueOnce(Response.json({ success: true }));
+			.mockResolvedValueOnce(Response.json({ ok: true }));
 		vi.stubGlobal("fetch", fetchMock);
 		const { queryClient, user } = renderWithProviders(
 			<AuthProvider>

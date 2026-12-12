@@ -65,6 +65,7 @@ web/src/domains/<domain>/
 | `web/src/api.ts` | `hc<AppType>`を利用する型付きendpoint access、React Query hook、401 refresh |
 | `web/src/routes/` | URL、search parameter、route guardとviewの対応 |
 | `web/src/views/` | hookとcomponentから構成されるpage-level UI |
+| `web/src/components/ui/` | データとイベントを受け取る再利用可能なTable・Dialog・Tabs |
 | `web/src/domains/` | ドメイン固有のフォーム、表示部品、UIロジック |
 
 route filesはURL/search/guardとviewの対応を表す。共通transportはcredential、401 refresh、error変換を担い、request/response contractは `AppType` と `shared/schemas/` に由来する。
@@ -82,7 +83,7 @@ DB差分は`db:generate`で生成し、SQLと`drizzle/meta/`を同時に管理�
 | Frontend auth state | `web/src/api.ts`, `web/src/auth-context.tsx` |
 | Login UI | `web/src/domains/auth/login-domain.tsx`, `web/src/views/login-view.tsx`, `web/src/routes/login-*` |
 | App shell/routing | `web/src/App.tsx`, `web/src/router.tsx`, `web/src/routes/root-route.tsx` |
-| Showcase | `web/src/views/showcase-view.tsx`, `web/src/showcase-settings-context.tsx`, `web/src/showcase-table-search.ts`, `web/src/styles.css` |
+| Showcase | `web/src/views/showcase-view.tsx`, `web/src/domains/showcase/`, `web/src/components/ui/`, `web/src/showcase-settings-context.tsx`, `web/src/showcase-table-search.ts`, `web/src/styles.css` |
 | SQLite | `api/db/index.ts`, `api/db/sqlite.ts`, `api/db/schema.ts`, `api/db/migrate*.ts`, `drizzle/` |
 | Runtime configuration | `api/app/env.ts`, `api/config/appDefaults.ts`, `.env.example`, `drizzle.config.ts` |
 
