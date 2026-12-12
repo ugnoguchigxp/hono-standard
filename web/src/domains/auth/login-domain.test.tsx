@@ -4,6 +4,48 @@ import { renderWithProviders } from "../../../test/render-with-providers";
 import { LoginDomainSection } from "./login-domain";
 
 describe("LoginDomainSection", () => {
+	it("explains invalid login inputs, focuses the first error, and submits corrected credentials", async () => {
+		const onLogin = vi.fn().mockResolvedValue(true);
+		const { user } = renderWithProviders(
+			<LoginDomainSection active busy={false} onLogin={onLogin} />,
+		);
+		const email = screen.getByLabelText("Email");
+		const password = screen.getByLabelText("Password");
+		const submit = screen.getByRole("button", { name: "ログイン" });
+
+		await user.click(submit);
+		await waitFor(() => expect(email).toHaveFocus());
+		expect(email).toHaveAccessibleDescription(
+			"メールアドレスを入力してください。",
+		);
+		expect(password).toHaveAccessibleDescription(
+			"パスワードを入力してください。",
+		);
+
+		await user.type(email, "incorrect");
+		await user.click(submit);
+		await waitFor(() =>
+			expect(email).toHaveAccessibleDescription(
+				"メールアドレスの形式を確認してください。",
+			),
+		);
+		expect(onLogin).not.toHaveBeenCalled();
+		await user.clear(email);
+		await user.type(email, "user@example.com");
+		await user.click(submit);
+		await waitFor(() => expect(password).toHaveFocus());
+		expect(email).toHaveAttribute("aria-invalid", "false");
+		expect(onLogin).not.toHaveBeenCalled();
+
+		await user.type(password, "password123456");
+		await user.click(submit);
+		await waitFor(() => expect(password).toHaveValue(""));
+		expect(onLogin).toHaveBeenCalledExactlyOnceWith({
+			email: "user@example.com",
+			password: "password123456",
+		});
+	});
+
 	it("does not render while inactive", () => {
 		const { container } = renderWithProviders(
 			<LoginDomainSection active={false} busy={false} onLogin={vi.fn()} />,

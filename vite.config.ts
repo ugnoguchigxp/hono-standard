@@ -49,6 +49,8 @@ export default defineConfig(({ mode, command }) => {
 							},
 							{
 								name: "tanstack-table",
+								// Router also uses TanStack Store. Keep shared dependencies outside the lazy table chunk.
+								includeDependenciesRecursively: false,
 								test: /node_modules[\\/]@tanstack[\\/](?:react-table|table-core)[\\/]/,
 								priority: 40,
 							},
@@ -64,11 +66,13 @@ export default defineConfig(({ mode, command }) => {
 							},
 							{
 								name: "icons",
+								entriesAware: true,
 								test: /node_modules[\\/]lucide-react[\\/]/,
 								priority: 30,
 							},
 							{
 								name: "vendor",
+								entriesAware: true,
 								test: /node_modules/,
 								priority: 10,
 							},

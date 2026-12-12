@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-%23007ACC.svg?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE.md)
 
-Hono backend と React + Vite frontend を同一 origin で動かす、RAG app template です。Bun 内蔵の SQLite と Drizzle を使うユーザー認証、Markdown ingestion、hybrid retrieval、chat endpoint、React Router ベースの画面、コンポーネント showcase を含みます。
+Hono backend と React + Vite frontend を同一 origin で動かす、RAG app template です。Bun 内蔵の SQLite と Drizzle を使うユーザー認証、Markdown ingestion、hybrid retrieval、chat endpoint、TanStack Router ベースの画面、コンポーネント showcase を含みます。
 
 ## 構成
 
@@ -38,7 +38,7 @@ Hono backend と React + Vite frontend を同一 origin で動かす、RAG app t
 | Tool | 用途 |
 | --- | --- |
 | Bun 1.4.5 | package manager、runtime、scripts |
-| Node.js | 開発・検証用。22.22.2 以降の 22 系、または 24.15.0 以降の 24 系 |
+| Node.js | 開発・検証用。CIと同じバージョンを `.node-version` で指定 |
 | Docker | Compose で動かす場合 |
 
 ## セットアップ
@@ -100,6 +100,7 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 | `bun run db:backup -- <new-file>` | SQLite の一貫したスナップショットを作成・検証 |
 | `bun run db:verify-backup -- <file>` | SQLite の整合性と外部キー制約を検証 |
 | `bun run db:restore -- <file> <new-db-file>` | 新しい SQLite ファイルに復元 |
+| `bun run verify:load:sustained` | SQLite の WAL、RSS、p95・p99を記録する継続負荷試験 |
 | `bun run verify:load` | 認証付きread/refresh workloadの回帰確認 |
 | `bun run typecheck` | TypeScript check |
 | `bun run lint` | Biome lint |
@@ -158,11 +159,19 @@ Delivery の必須 Gate、リスクに応じて追加する mutation / performan
 
 ## RAG Notes
 
-- このブランチは SQLite 版の `RAG/sqlite` です。RAG の基本機能は `api/` に配置し、frontend/backend 共通 request schema は `shared/schemas/rag.schema.ts` にあります。
+- `variant/rag-sqlite` は SQLite + FTS5 で動く RAG テンプレートです。RAG の基本機能は `api/` に配置し、frontend/backend 共通 request schema は `shared/schemas/rag.schema.ts` にあります。
 - 認証は optional UI として残しています。Home と Showcase は未ログインでも表示されます。
 - `/api/sources/*`, `/api/search`, `/api/chat` は login が必要です。
 - `CONTENT_ROOT/pages/<category>/*.md` を `bun run import:markdown` または `/api/sources/reindex` で index します。
 - 全文検索は FTS5 と日本語の部分一致を組み合わせます。ベクトル検索はカテゴリで絞り込んだ埋め込みに対してコサイン類似度を計算します。検索コストは候補数に比例するため、ローカル利用や小規模な文書集合を想定しています。
 - Azure OpenAI が未設定でも全文検索 API は動きます。embedding と chat response には Azure OpenAI の設定が必要です。
-- 既存の SQLite 版の認証 DB には RAG のテーブルを追加できます。PostgreSQL 版から文書を利用する場合は、Markdown 原本を SQLite 版で再取り込みしてください。
+- 旧 `RAG/sqlite` で作成したDBは `bun run db:migrate` で更新できます。PostgreSQL 版の文書を利用する場合は、Markdown 原本を SQLite 版で再取り込みしてください。
 - clone 後は `package.json` の name / description、README、`.env.example`、DB ファイルのパス、cookie/CORS/security 設定を利用先に合わせて見直してください。
+
+## v1.7.0 の要件と検証
+
+Bun 1.4.5 と `.node-version` の Node.js を使います。標準のローカル構成は Bun 内蔵 SQLite と FTS5、ファイル上の Markdown を使います。埋め込みとチャットの本番利用にはプロバイダーの設定が必要です。
+
+`bun run bootstrap` でDBを初期化し、`bun run seed:dev` で開発用ユーザーを作ります。既存DBには `0004_dedupe_auth_indexes.sql` を適用します。メールと更新トークンの一意制約を維持し、既存セッションと文書を引き継ぎます。
+
+`bun run verify`、`bun run verify:e2e`、`bun run audit` で検証します。E2E は5つのブラウザ構成に加えて、Markdown の取り込み、全文検索とベクトル検索、引用付き回答、会話履歴、生成物の保存を専用の API シナリオで確認します。負荷試験とバックアップの手順は [運用ガイド](docs/operations.md) を参照してください。

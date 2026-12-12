@@ -4,13 +4,16 @@ import {
 	createRouter,
 	Outlet,
 } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { type AuthUser, fetchMe, logout, UNAUTHORIZED_EVENT_NAME } from "./api";
 import { App, type AppViewId } from "./App";
 import { AppHeader } from "./app-header";
 import { ShowcaseSettingsProvider } from "./showcase-settings-context";
 import { parseShowcaseTableSearch } from "./showcase-table-search";
-import { ShowcaseView } from "./views/showcase-view";
+const ShowcaseView = lazy(async () => {
+	const module = await import("./views/showcase-view");
+	return { default: module.ShowcaseView };
+});
 
 const rootRoute = createRootRoute({
 	component: () => <Outlet />,
@@ -110,7 +113,9 @@ function ShowcasePage() {
 				</div>
 			) : null}
 			<ShowcaseSettingsProvider>
-				<ShowcaseView />
+				<Suspense fallback={<main aria-busy="true">Loading showcase…</main>}>
+					<ShowcaseView />
+				</Suspense>
 			</ShowcaseSettingsProvider>
 		</div>
 	);

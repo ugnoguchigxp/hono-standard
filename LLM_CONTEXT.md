@@ -5,7 +5,7 @@
 ## Repository Profile
 
 - Bun runtime上でHono APIとReact/Vite frontendを同一originから提供するtemplate。
-- `RAG/sqlite` はSQLite + FTS5を基盤に、source ingestion、hybrid retrieval、chat、agentic search、artifact、wiki連携を含む。
+- `variant/rag-sqlite` はSQLite + FTS5を基盤に、source ingestion、hybrid retrieval、chat、agentic search、artifact、wiki連携を含む。
 - Backend composition rootは `api/app/hono.ts`、Bun server entryは `api/app/server.ts`。
 - Frontend entryは `web/src/main.tsx`、provider構成は `web/src/App.tsx`、route compositionは `web/src/router.tsx`。
 - SQLite/Drizzle runtimeは `api/db/sqlite.ts`、RAG schemaは `api/db/schema.ts`、migration assetsは `drizzle/` に配置される。

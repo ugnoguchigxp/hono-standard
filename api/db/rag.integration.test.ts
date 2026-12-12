@@ -47,7 +47,7 @@ const [{ id: userId }] = await baseline.client.write.execute((db) =>
 await baseline.close();
 process.chdir(projectRoot);
 
-assert.equal((await runMigrations(env)).applied, 1);
+assert.deepEqual(await runMigrations(env), { ok: true, total: 4, applied: 2, skipped: 2 });
 const runtime = createDbRuntime(env);
 const unitVector = (index) => Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => Number(i === index));
 const provider = { createEmbedding: async (content) => unitVector(content.includes("résumé") ? 0 : 1) };

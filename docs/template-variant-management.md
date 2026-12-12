@@ -28,8 +28,8 @@
 | `variant/sqlite` | `main` と同じ SQLite baseline を明示 branch として残す。既存 clone / tag / archive 利用者向けの互換入口。 |
 | `variant/postgres` | 通常の Web app 向け。PostgreSQL を既定にする。 |
 | `variant/pgvector` | RAG、embedding、AI 検索向け。PostgreSQL + pgvector を既定にする。 |
-| `variant/rag` | Markdown ingestion、hybrid retrieval、chat、artifacts、agentic search、admin auth を含む RAG app template。 |
-| `RAG/sqlite` | RAG app template の SQLite 版。FTS5 とコサイン類似度で検索する。 |
+| `variant/rag` | PostgreSQL、pgvector、pg_trgm を使う RAG app template。 |
+| `variant/rag-sqlite` | Bun 内蔵 SQLite と FTS5 を使う RAG app template。Markdown、検索、チャット、生成物をローカルで扱う。 |
 | `variant/turso` | Turso/libSQL を既定にする。local file DB fallback と remote Turso 接続を扱う。 |
 | `variant/cloudflare` | Cloudflare Workers / D1 / KV / R2 など edge deploy 前提。Bun server 前提と分ける。 |
 
@@ -77,6 +77,7 @@ sqlite-v0.1.0
 postgres-v0.1.0
 pgvector-v0.1.0
 rag-v0.1.0
+rag-sqlite-v1.7.0
 cloudflare-v0.1.0
 overlay-ssr-v0.1.0
 overlay-ssg-v0.1.0
@@ -467,7 +468,7 @@ NightWorkers や agent が新規 Web app を作る場合:
 4. local-first / desktop / prototype なら `main` または互換入口の `variant/sqlite`。
 5. 通常 Web app / team / deploy 前提なら `variant/postgres`。
 6. Turso / remote libSQL 前提なら `variant/turso`。
-7. RAG / embedding / semantic search が主目的なら `variant/pgvector`。
+7. ローカル SQLite で文書取り込みからチャットまで使う場合は `variant/rag-sqlite`。PostgreSQL で同じ用途なら `variant/rag`、ベクトル検索の最小構成なら `variant/pgvector`。
 8. Cloudflare Workers 前提なら `variant/cloudflare`。
 9. SSR が必要なら `overlay/ssr`、SSG が必要なら `overlay/ssg` を差分として適用する。
 10. clone 後はテンプレート名、DB、auth、security、sample 機能を要件に合わせて調整する。

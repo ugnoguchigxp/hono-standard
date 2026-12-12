@@ -69,6 +69,7 @@ describe("ShowcaseView", () => {
 		account.focus();
 		for (const [key, label] of [
 			["{ArrowRight}", "Password"],
+			["{ArrowDown}", "Password"],
 			["{End}", "Settings"],
 			["{ArrowRight}", "Account"],
 			["{ArrowLeft}", "Settings"],

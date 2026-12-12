@@ -67,7 +67,13 @@ Dockerでは`DATABASE_URL`を新しい`/data/...`のパスへ変更します。�
 ```bash
 bunx playwright install --with-deps chromium firefox webkit
 bun run verify:e2e
-bun run verify:load --requests 200 --concurrency 8 --runs 3 --max-p95-ms 500 --output /tmp/load-check.json
+bun run verify:load --requests 40 --concurrency 8 --runs 3 --max-p95-ms 500 --output /tmp/load-check.json
 ```
 
-E2EはChromium、Firefox、WebKit、モバイルのPixel 5とiPhone 13の5構成で、認証、SQLiteに取り込んだMarkdownの全文検索とベクトル検索、チャット履歴と生成物、設定の保存を確認します。埋め込みと回答はテスト用の応答を使います。負荷検証は一時SQLiteを使用します。単一クライアントの既定負荷では、HTTPのレート制限により429を記録する場合があります。
+E2EはChromium、Firefox、WebKit、Pixel 5、iPhone 13の5構成で、認証と画面操作を確認します。ブラウザごとにアプリとSQLiteを起動します。専用のAPIシナリオはMarkdownの全文検索・ベクトル検索、引用付きの会話、生成物の保存を確認します。その際の埋め込みと回答はテスト用の入力を使います。
+
+## 継続負荷試験
+
+`bun run verify:load:sustained --output /tmp/hono-load.json` は一時SQLiteに更新トークン1万件を作り、既定では8ワーカーで10分間測定します。検索対象のカテゴリ取得とトークンの更新を実行し、p95・p99、失敗件数、RSS、WALサイズを1分ごとに記録します。
+
+短時間試験は各ワークロードを既定で40リクエストずつ3回実行します。継続試験は既定の800ms間隔で、各クライアントが4回に1回トークンを更新します。各IPの更新上限は毎分20回です。一時DBとMarkdown保存先は試験終了時に削除します。
