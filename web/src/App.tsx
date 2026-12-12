@@ -2,6 +2,7 @@ import { Activity, BookOpen, Brain, Database, GitBranch } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
+	AuthResponseError,
 	type AuthUser,
 	type SourceHealth,
 	fetchMe,
@@ -144,9 +145,16 @@ export function App({ view }: AppProps) {
 			if (isUnauthorizedError(error)) {
 				setAuthUser(null);
 				setErrorText("Session expired. Please login again.");
+			} else if (error instanceof AuthResponseError) {
+				setAuthUser(null);
+				setErrorText(error.message);
 			} else {
 				setErrorText(
-					error instanceof Error ? error.message : "Operation failed.",
+					error instanceof TypeError
+						? "接続できませんでした。もう一度お試しください。"
+						: error instanceof Error
+							? error.message
+							: "Operation failed.",
 				);
 			}
 			return false;
@@ -210,7 +218,11 @@ export function App({ view }: AppProps) {
 				onLogout={() => void handleLogout()}
 			/>
 
-			{errorText ? <div className="status error">{errorText}</div> : null}
+			{errorText ? (
+				<div className="status error" role="alert">
+					{errorText}
+				</div>
+			) : null}
 
 			{authLoading ? (
 				<main className="layout columns-1">

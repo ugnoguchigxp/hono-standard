@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-%23007ACC.svg?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE.md)
 
-Hono backend と React + Vite frontend を同一 origin で動かす、RAG app template です。PostgreSQL + pgvector + Drizzle のユーザー認証、Markdown ingestion、hybrid retrieval、chat endpoint、React Router ベースの画面、コンポーネント showcase を含みます。
+Hono backend と React + Vite frontend を同一 origin で動かす、RAG app template です。PostgreSQL + pgvector + Drizzle のユーザー認証、Markdown ingestion、hybrid retrieval、chat endpoint、TanStack Router ベースの画面、コンポーネント showcase を含みます。
 
 ## 構成
 
@@ -163,3 +163,13 @@ Delivery の必須 Gate、リスクに応じて追加する mutation / performan
 - `CONTENT_ROOT/pages/<category>/*.md` を `bun run import:markdown` または `/api/sources/reindex` で index します。
 - Azure OpenAI が未設定でも全文検索 API は動きます。embedding と chat response には Azure OpenAI の設定が必要です。
 - clone 後は `package.json` の name / description、README、`.env.example`、DB 名、cookie/CORS/security 設定を利用先に合わせて見直してください。
+
+## v1.7.0 の要件と検証
+
+PostgreSQL 17、vector と pg_trgm、ローカルのナレッジ保存先。AIの応答を使う場合は設定済みのプロバイダーが必要です。
+
+Bun 1.4.5 と `.node-version` の Node.js を使い、`bun install --frozen-lockfile`、`bun run verify`、`bun run verify:e2e`、`bun run audit` を実行します。既存DBには `0005_dedupe_auth_indexes.sql` を順番どおりに適用します。メールとトークンの列の一意制約を維持します。
+
+負荷試験は検証用 PostgreSQL サーバーを `DATABASE_URL` に指定します。ロールには一時DBを作成できる権限が必要です。
+負荷試験ではカテゴリの取得とトークンの更新を測ります。認証付きの管理画面とナレッジ機能を検証します。
+既定10分間の継続負荷は `bun run verify:load:sustained --output /tmp/hono-load.json` で実行します。

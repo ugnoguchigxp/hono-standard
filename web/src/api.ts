@@ -1,3 +1,5 @@
+import type { ZodType } from "zod";
+
 export type SourceTreePage = {
 	slug: string;
 	title: string;
@@ -279,7 +281,7 @@ const parseErrorMessage = async (response: Response): Promise<string> => {
 	let message = `Request failed: ${response.status}`;
 	try {
 		const data = (await response.json()) as { message?: string };
-		if (data.message) {
+		if (typeof data?.message === "string" && data.message) {
 			message = data.message;
 		}
 	} catch {
@@ -288,9 +290,16 @@ const parseErrorMessage = async (response: Response): Promise<string> => {
 	return message;
 };
 
+export class AuthResponseError extends Error {
+	constructor() {
+		super("Invalid API response.");
+	}
+}
+
 async function requestJson<T>(
 	path: string,
 	init?: RequestInitJson,
+	validator?: () => Promise<ZodType<T>>,
 ): Promise<T> {
 	const execute = async (): Promise<Response> => {
 		const headers = new Headers(init?.headers);
@@ -322,7 +331,14 @@ async function requestJson<T>(
 		const message = await parseErrorMessage(response);
 		throw new Error(message);
 	}
-	return (await response.json()) as T;
+	if (!validator) return (await response.json()) as T;
+	const body: unknown = await response.json().catch((error: unknown) => {
+		if (error instanceof SyntaxError) throw new AuthResponseError();
+		throw error;
+	});
+	const result = (await validator()).safeParse(body);
+	if (!result.success) throw new AuthResponseError();
+	return result.data;
 }
 
 async function requestVoid(
@@ -595,15 +611,22 @@ export async function agenticSearch(params: {
 	});
 }
 
+const authValidator = async () =>
+	(await import("../../shared/schemas/auth.schema")).authResponseSchema;
+
 export async function login(params: {
 	email: string;
 	password: string;
 }): Promise<{ user: AuthUser }> {
 	return withSessionLock(async () => {
-		const result = await requestJson<{ user: AuthUser }>("/api/auth/login", {
-			method: "POST",
-			body: params,
-		});
+		const result = await requestJson<{ user: AuthUser }>(
+			"/api/auth/login",
+			{
+				method: "POST",
+				body: params,
+			},
+			authValidator,
+		);
 		sessionVersion += 1;
 		return result;
 	});
@@ -611,15 +634,18 @@ export async function login(params: {
 
 export async function logout(): Promise<void> {
 	await withSessionLock(async () => {
-		await requestVoid("/api/auth/logout", {
-			method: "POST",
-		});
+		await requestJson(
+			"/api/auth/logout",
+			{ method: "POST" },
+			async () =>
+				(await import("../../shared/schemas/auth.schema")).logoutResponseSchema,
+		);
 		sessionVersion += 1;
 	});
 }
 
 export async function fetchMe(): Promise<AuthUser> {
-	const response = await requestJson<{ user: AuthUser }>("/api/auth/me");
+	const response = await requestJson("/api/auth/me", undefined, authValidator);
 	return response.user;
 }
 

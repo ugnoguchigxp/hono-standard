@@ -59,6 +59,26 @@ afterEach(() => {
 });
 
 describe("RAG web API", () => {
+	it("rejects a mismatched authentication response", async () => {
+		const fetchMock = jsonFetch({ user: { ...user, role: "owner" } });
+		vi.stubGlobal("fetch", fetchMock);
+		await expect(login({ email: user.email, password: "test" })).rejects.toThrow("Invalid API response.");
+		await expect(fetchMe()).rejects.toThrow("Invalid API response.");
+	});
+
+	it("rejects a successful auth response without JSON", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("not json")));
+		await expect(logout()).rejects.toThrow("Invalid API response.");
+	});
+
+	it("preserves an auth response stream failure", async () => {
+		const failure = new TypeError("Connection lost while reading the response");
+		const response = new Response();
+		vi.spyOn(response, "json").mockRejectedValue(failure);
+		vi.stubGlobal("fetch", vi.fn(async () => response));
+		await expect(fetchMe()).rejects.toBe(failure);
+	});
+
 	it("reads source, settings, and search resources", async () => {
 		const tree = {
 			items: [
@@ -464,7 +484,7 @@ describe("RAG web API", () => {
 			vi.fn(async (input: RequestInfo | URL) =>
 				getRequestPath(input) === "/api/auth/login"
 					? Response.json({ user })
-					: new Response(null, { status: 204 }),
+					: Response.json({ ok: true }),
 			),
 		);
 

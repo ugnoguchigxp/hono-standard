@@ -99,6 +99,7 @@ describe("PostgreSQL database runtime", () => {
 					{ filename: "0002_rag.sql" },
 					{ filename: "0003_instruction_locale.sql" },
 					{ filename: "0004_refresh_token_reuse_detection.sql" },
+					{ filename: "0005_dedupe_auth_indexes.sql" },
 				],
 			})
 			.mockResolvedValueOnce({ rows: [] });

@@ -433,6 +433,16 @@ select {
 	gap: 10px;
 }
 
+.auth-field-error {
+	margin: 0;
+	font-size: 0.875rem;
+	color: #9f1d1d;
+}
+
+.auth-input-wrap:has(input[aria-invalid="true"]) {
+	border-color: #9f1d1d;
+}
+
 .auth-form label {
 	font-size: 12px;
 	font-weight: 600;

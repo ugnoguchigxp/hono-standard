@@ -39,7 +39,6 @@ export const users = pgTable(
 			.notNull(),
 	},
 	(table) => ({
-		emailIdx: uniqueIndex("users_email_idx").on(table.email),
 		roleIdx: index("users_role_idx").on(table.role),
 		isActiveIdx: index("users_is_active_idx").on(table.isActive),
 	}),
@@ -62,7 +61,6 @@ export const refreshTokens = pgTable(
 			.notNull(),
 	},
 	(table) => ({
-		tokenIdx: uniqueIndex("refresh_tokens_token_idx").on(table.token),
 		userIdIdx: index("refresh_tokens_user_id_idx").on(table.userId),
 		expiresAtIdx: index("refresh_tokens_expires_at_idx").on(table.expiresAt),
 		familyIdIdx: index("refresh_tokens_family_id_idx").on(table.familyId),

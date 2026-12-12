@@ -236,9 +236,12 @@ function runMigrations(cwd: string, databaseUrl: string): void {
 
 export function main(cwd = process.cwd()): void {
 	const paths = resolveBootstrapPaths(cwd);
-	const databaseUrl = ensureEnvFile(cwd);
+	const defaultUrl = ensureEnvFile(cwd);
+	const databaseUrl = process.env.DATABASE_URL ?? defaultUrl;
 	ensureDependencies(paths);
-	ensurePostgresService(cwd, databaseUrl);
+	if (databaseUrl === readDefaultDatabaseUrl(cwd)) {
+		ensurePostgresService(cwd, databaseUrl);
+	}
 	runMigrations(cwd, databaseUrl);
 	console.log("bootstrap complete");
 }
