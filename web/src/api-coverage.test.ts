@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	ApiResponseFormatError,
+	ApiStatusError,
 	fetchMe,
 	fetchProtectedProfile,
 	login,
@@ -52,10 +54,10 @@ describe("web API client", () => {
 		});
 	});
 
-	it("logs out and accepts an empty success payload", async () => {
+	it("logs out and validates the success response", async () => {
 		const fetchMock = vi.fn(
 			async (_input: RequestInfo | URL, _init?: RequestInit) =>
-				Response.json({ success: true }),
+				Response.json({ ok: true }),
 		);
 		vi.stubGlobal("fetch", fetchMock);
 
@@ -113,6 +115,55 @@ describe("web API client", () => {
 		);
 
 		await expect(logout()).rejects.toThrow("Request failed: 418");
+	});
+
+	it.each([
+		[
+			"missing required properties",
+			() => Response.json({ user: { id: user.id } }),
+		],
+		["invalid role", () => Response.json({ user: { ...user, role: "owner" } })],
+		["malformed JSON", () => new Response("{")],
+		["unexpected JSON", () => Response.json(null)],
+	])("rejects a successful login response with %s", async (_name, response) => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => response()),
+		);
+		await expect(
+			login({ email: user.email, password: "password123456" }),
+		).rejects.toBeInstanceOf(ApiResponseFormatError);
+	});
+
+	it("rejects an invalid protected profile response", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({ profile: { email: user.email, role: "owner" } }),
+			),
+		);
+		await expect(fetchProtectedProfile()).rejects.toBeInstanceOf(
+			ApiResponseFormatError,
+		);
+	});
+
+	it("distinguishes an unauthorized response from a connection failure", async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({ message: "Unauthorized" }, { status: 401 }),
+			)
+			.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+		vi.stubGlobal("fetch", fetchMock);
+		const credentials = { email: user.email, password: "password123456" };
+		try {
+			await login(credentials);
+			expect.unreachable("Expected HTTP 401");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiStatusError);
+			expect(error).toMatchObject({ status: 401 });
+		}
+		await expect(login(credentials)).rejects.toBeInstanceOf(TypeError);
 	});
 
 	it("does not dispatch unauthorized events outside a browser", async () => {

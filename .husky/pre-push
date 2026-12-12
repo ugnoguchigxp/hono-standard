@@ -1,1 +1,2 @@
-bun run --silent verify
+#!/bin/sh
+exec bun run --silent verify

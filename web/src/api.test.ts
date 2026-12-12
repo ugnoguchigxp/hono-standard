@@ -7,11 +7,12 @@ const getRequestPath = (input: RequestInfo | URL): string => {
 };
 
 const user = {
-	id: "user-id",
+	id: "7c730ed4-1510-4e1b-a038-af012a0439d2",
 	email: "user@example.com",
 	displayName: "User",
 	role: "member",
 };
+const expectedProfile = { email: user.email, role: user.role };
 const unauthorized = () =>
 	Response.json({ message: "Unauthorized" }, { status: 401 });
 
@@ -43,19 +44,21 @@ describe("auth api", () => {
 	it("shares a rotation between concurrent requests", async () => {
 		let refreshed = false;
 		const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-			if (getRequestPath(input) === "/api/auth/refresh") {
+			const path = getRequestPath(input);
+			if (path === "/api/auth/refresh") {
 				await new Promise((resolve) => setTimeout(resolve, 10));
 				refreshed = true;
 				return Response.json({ user });
 			}
-			return refreshed
-				? Response.json({ user, profile: user })
-				: unauthorized();
+			if (!refreshed) return unauthorized();
+			return path === "/api/protected/profile"
+				? Response.json({ profile: expectedProfile })
+				: Response.json({ user });
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		await expect(
 			Promise.all([fetchMe(), fetchProtectedProfile()]),
-		).resolves.toEqual([user, user]);
+		).resolves.toEqual([user, expectedProfile]);
 		expect(
 			fetchMock.mock.calls.filter(
 				([input]) => getRequestPath(input) === "/api/auth/refresh",
@@ -75,7 +78,7 @@ describe("auth api", () => {
 			if (path === "/api/protected/profile")
 				return ++profileRequests === 1
 					? late
-					: Response.json({ profile: user });
+					: Response.json({ profile: expectedProfile });
 			if (path === "/api/auth/refresh") return Response.json({ user });
 			return ++meRequests === 1 ? unauthorized() : Response.json({ user });
 		});
@@ -83,7 +86,7 @@ describe("auth api", () => {
 		const profile = fetchProtectedProfile();
 		await expect(fetchMe()).resolves.toEqual(user);
 		releaseLateResponse(unauthorized());
-		await expect(profile).resolves.toEqual(user);
+		await expect(profile).resolves.toEqual(expectedProfile);
 		expect(
 			fetchMock.mock.calls.filter(
 				([input]) => getRequestPath(input) === "/api/auth/refresh",
