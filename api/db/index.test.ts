@@ -65,6 +65,7 @@ describe("createDbRuntime", () => {
 					rows: [
 						{ filename: "0001_auth.sql" },
 						{ filename: "0002_refresh_token_reuse_detection.sql" },
+						{ filename: "0003_dedupe_auth_indexes.sql" },
 					],
 				});
 			}

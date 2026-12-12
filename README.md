@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-%23007ACC.svg?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE.md)
 
-Hono backend と React + Vite frontend を同一 origin で動かす、Cloudflare Workers / D1 前提の Web app template です。Drizzle のユーザー認証、httpOnly Cookie による access / refresh token、React Router ベースの画面、コンポーネント showcase を含みます。
+Hono backend と React + Vite frontend を同一 origin で動かす、Cloudflare Workers / D1 前提の Web app template です。Drizzle のユーザー認証、httpOnly Cookie による access / refresh token、TanStack Router ベースの画面、コンポーネント showcase を含みます。
 
 ## 構成
 
@@ -273,3 +273,12 @@ bun run seed:dev
 ```
 
 既定値は `admin@example.com` / `password123456` です。変更する場合は `DEV_ADMIN_EMAIL`、`DEV_ADMIN_NAME`、`DEV_ADMIN_PASSWORD` を使います。この command は `NODE_ENV=production` では失敗します。
+
+## v1.7.0 の要件と検証
+
+ローカルのWeb開発では libSQL を使用します。Workers では D1 の DB binding と同じ SQL migrations が必要です。
+
+Bun 1.4.5 と `.node-version` の Node.js を使い、`bun install --frozen-lockfile`、`bun run verify`、`bun run verify:e2e`、`bun run audit` を実行します。既存DBには `0003_dedupe_auth_indexes.sql` を順番どおりに適用します。メールとトークンの列の一意制約を維持します。
+
+既定10分間の継続負荷は `bun run verify:load:sustained --output /tmp/hono-load.json` で実行します。
+「Account」からログインとログアウトに進めます。認証なし版のCIで生成・初期化・標準検証・E2Eを確認します。

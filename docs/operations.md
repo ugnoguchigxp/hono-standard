@@ -38,3 +38,7 @@ bun run verify:load --requests 200 --concurrency 8 --runs 3 --max-p95-ms 500
 ```
 
 E2Eは3ブラウザーとモバイル2構成です。負荷検証は一時local libSQL databaseで認証readとrefresh writeを測り、終了後に削除します。本番D1とWorkersのlatency、isolate間競合、rate limitは別に測定してください。
+
+## 継続負荷試験
+
+`bun run verify:load:sustained --output /tmp/hono-load.json` は合成した更新トークン1万件を使い、既定では8ワーカーで10分間測定します。p95・p99、成功・失敗件数とRSSを1分ごとに記録します。ローカルlibSQLでの測定ではWALサイズも記録します。

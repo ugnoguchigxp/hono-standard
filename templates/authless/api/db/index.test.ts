@@ -144,13 +144,30 @@ describe("createDbRuntime", () => {
 			path.join(migrationsDirectory, "0001_sample.sql"),
 			"SELECT 1;",
 		);
+		writeFileSync(
+			path.join(migrationsDirectory, "0002_sample.sql"),
+			"SELECT 2;",
+		);
 		vi.spyOn(process, "cwd").mockReturnValue(directory);
+		transaction.execute
+			.mockResolvedValueOnce({ rows: [] })
+			.mockResolvedValueOnce({ rows: [{ filename: "0001_sample.sql" }] });
 
 		const { createDbRuntime } = await import("./index");
 		const runtime = await createDbRuntime({
 			databaseUrl: "libsql://example.turso.io",
 		} as AppEnv);
 		await expect(runtime.checkReady()).rejects.toThrow("pending");
+
+		transaction.execute
+			.mockResolvedValueOnce({ rows: [] })
+			.mockResolvedValueOnce({
+				rows: [
+					{ filename: "0001_sample.sql" },
+					{ filename: "0002_sample.sql" },
+				],
+			});
+		await expect(runtime.checkReady()).resolves.toBeUndefined();
 		await runtime.close();
 	});
 });

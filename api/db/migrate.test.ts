@@ -25,13 +25,13 @@ describe("runMigrations", () => {
 
 		await expect(runMigrations(env)).resolves.toMatchObject({
 			ok: true,
-			applied: 2,
+			applied: 3,
 			skipped: 0,
 		});
 		await expect(runMigrations(env)).resolves.toMatchObject({
 			ok: true,
 			applied: 0,
-			skipped: 2,
+			skipped: 3,
 		});
 	});
 
@@ -40,7 +40,7 @@ describe("runMigrations", () => {
 			runMigrations({ databaseUrl: ":memory:" } as AppEnv),
 		).resolves.toMatchObject({
 			ok: true,
-			applied: 2,
+			applied: 3,
 			skipped: 0,
 		});
 	});
