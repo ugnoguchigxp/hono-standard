@@ -9,6 +9,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { DbRuntime } from "../db";
 import { createDbRuntime } from "../db";
 import { createRequestLogger } from "../middleware/request-logger";
+import { createDocumentsRoute } from "../routes/documents.route";
 import { createHealthRoute } from "../routes/health.route";
 import { createReadyRoute } from "../routes/ready.route";
 import { readAppEnv, type AppEnv } from "./env";
@@ -47,10 +48,16 @@ const distWebRoot = path.resolve(process.cwd(), "dist-web");
 const distWebIndex = path.resolve(distWebRoot, "index.html");
 
 export function createApiRoutes(deps: AppDeps) {
-	return new Hono().route("/health", createHealthRoute()).route(
-		"/ready",
-		createReadyRoute(() => deps.dbRuntime.checkReady()),
-	);
+	return new Hono()
+		.route("/health", createHealthRoute())
+		.route(
+			"/ready",
+			createReadyRoute(() => deps.dbRuntime.checkReady()),
+		)
+		.route(
+			"/documents",
+			createDocumentsRoute({ database: deps.dbRuntime.client }),
+		);
 }
 
 export function createApp(deps: AppDeps) {

@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppDatabase } from "../db";
+import { createSingleWriterClient } from "../db/client";
 import { createDocumentsRoute } from "./documents.route";
 
 const dbMocks = vi.hoisted(() => {
@@ -25,10 +27,12 @@ function createTestApp() {
 	app.route(
 		"/documents",
 		createDocumentsRoute({
-			db: {
-				insert: dbMocks.insert,
-				select: dbMocks.select,
-			} as never,
+			database: {
+				read: { select: dbMocks.select } as unknown as AppDatabase,
+				write: createSingleWriterClient({
+					insert: dbMocks.insert,
+				} as unknown as AppDatabase),
+			},
 		}),
 	);
 	return app;

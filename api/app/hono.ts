@@ -12,6 +12,7 @@ import { requireAuth, requireRole } from "../middleware/auth";
 import { createRequestLogger } from "../middleware/request-logger";
 import { AuthService } from "../modules/auth/auth.service";
 import { createAuthRoute } from "../routes/auth.route";
+import { createDocumentsRoute } from "../routes/documents.route";
 import { createHealthRoute } from "../routes/health.route";
 import { createReadyRoute } from "../routes/ready.route";
 import { createProtectedRoute } from "../routes/protected.route";
@@ -62,6 +63,10 @@ export function createApiRoutes(deps: AppDeps) {
 		.route(
 			"/ready",
 			createReadyRoute(() => deps.dbRuntime.checkReady()),
+		)
+		.route(
+			"/documents",
+			createDocumentsRoute({ database: deps.dbRuntime.client }),
 		)
 		.use(
 			"/protected/*",

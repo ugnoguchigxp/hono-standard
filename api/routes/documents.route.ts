@@ -1,9 +1,8 @@
 import { zValidator } from "@hono/zod-validator";
 import { sql } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Hono } from "hono";
 import { z } from "zod";
-import type * as schema from "../db/schema";
+import type { AppDatabaseClient } from "../db";
 import { documents } from "../db/schema";
 
 const embeddingSchema = z.tuple([z.number(), z.number(), z.number()]);
@@ -19,23 +18,25 @@ const searchDocumentsSchema = z.object({
 });
 
 type DocumentsRouteDeps = {
-	db: NodePgDatabase<typeof schema>;
+	database: AppDatabaseClient;
 };
 
 export function createDocumentsRoute(deps: DocumentsRouteDeps) {
 	return new Hono()
 		.post("/", zValidator("json", insertDocumentSchema), async (c) => {
 			const body = c.req.valid("json");
-			const [inserted] = await deps.db
-				.insert(documents)
-				.values({
-					content: body.content,
-					embedding: body.embedding,
-				})
-				.returning({
-					id: documents.id,
-					content: documents.content,
-				});
+			const [inserted] = await deps.database.write.execute((db) =>
+				db
+					.insert(documents)
+					.values({
+						content: body.content,
+						embedding: body.embedding,
+					})
+					.returning({
+						id: documents.id,
+						content: documents.content,
+					}),
+			);
 
 			return c.json(inserted, 201);
 		})
@@ -44,7 +45,7 @@ export function createDocumentsRoute(deps: DocumentsRouteDeps) {
 			const queryVector = `[${body.embedding.join(",")}]`;
 			const similarity = sql<number>`1 - (${documents.embedding} <=> ${queryVector})`;
 
-			const results = await deps.db
+			const results = await deps.database.read
 				.select({
 					id: documents.id,
 					content: documents.content,
