@@ -25,6 +25,17 @@ describe("createAuthlessTemplate", () => {
 
 		expect(fs.existsSync(path.join(target, "api/modules/auth"))).toBe(false);
 		expect(
+			fs
+				.readdirSync(path.join(target, "drizzle"))
+				.filter((file) => file.endsWith(".sql")),
+		).toEqual(["0002_documents.sql"]);
+		expect(
+			fs.existsSync(path.join(target, ".github/workflows/verify-authless.yml")),
+		).toBe(false);
+		expect(
+			fs.existsSync(path.join(target, ".github/workflows/verify.yml")),
+		).toBe(true);
+		expect(
 			fs.existsSync(path.join(target, "web/src/views/showcase-view.tsx")),
 		).toBe(false);
 		expect(
@@ -43,6 +54,7 @@ describe("createAuthlessTemplate", () => {
 			dependencies: Record<string, string>;
 		};
 		expect(manifest.scripts["auth:create-admin"]).toBeUndefined();
+		expect(manifest.scripts["verify:load:sustained"]).toBeUndefined();
 		expect(manifest.dependencies.jose).toBeUndefined();
 		expect(
 			fs.existsSync(path.join(target, "api/cli/auth-create-admin.test.ts")),

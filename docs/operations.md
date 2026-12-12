@@ -47,3 +47,7 @@ bun run verify:load --requests 200 --concurrency 8 --runs 3 --max-p95-ms 500 --o
 ```
 
 E2Eは3ブラウザーとモバイル2構成で、認証、複数タブのrefresh排他、Dialog/Drawer/Tabsのkeyboard操作、狭いviewportの横溢れを確認します。負荷検証の既定値はローカル回帰用です。本番SLOは対象環境と実データ量で別に定義してください。
+
+## 継続負荷試験
+
+`bun run verify:load:sustained --output /tmp/hono-load.json` は合成した更新トークン1万件を使い、既定では8ワーカーで10分間測定します。p95・p99、成功・失敗件数とRSSを1分ごとに記録します。PostgreSQL では検証接続のサーバーに専用DBを作成し、試験後に削除します。

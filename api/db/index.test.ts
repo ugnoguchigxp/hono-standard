@@ -91,6 +91,7 @@ describe("PostgreSQL database runtime", () => {
 					{ filename: "0001_auth.sql" },
 					{ filename: "0002_documents.sql" },
 					{ filename: "0003_refresh_token_reuse_detection.sql" },
+					{ filename: "0004_dedupe_auth_indexes.sql" },
 				],
 			})
 			.mockResolvedValueOnce({ rows: [] });

@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import type { SpawnSyncReturns } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -47,15 +49,35 @@ function parseLastJsonObject(stdout: string): unknown {
 }
 
 describeWithDatabase("CLI contract", () => {
-	const databaseUrl = testDatabaseUrl ?? "";
+	const dbName = `hono_cli_${randomUUID().replaceAll("-", "")}`;
+	let databaseUrl: string;
+	let admin: Client | undefined;
+
+	beforeAll(async () => {
+		const url = new URL(testDatabaseUrl ?? "");
+		admin = new Client({ connectionString: url.toString() });
+		await admin.connect();
+		await admin.query(`CREATE DATABASE "${dbName}"`);
+		url.pathname = `/${dbName}`;
+		databaseUrl = url.toString();
+	});
+
+	afterAll(async () => {
+		if (!admin) return;
+		try {
+			if (databaseUrl) await admin.query(`DROP DATABASE "${dbName}"`);
+		} finally {
+			await admin.end();
+		}
+	});
 
 	it("applies PostgreSQL migrations and reports idempotent re-runs", () => {
 		const firstRun = runBunScript(["api/cli/migrate.ts"], databaseUrl);
 		expectSuccess(firstRun);
 		expect(parseLastJsonObject(firstRun.stdout)).toMatchObject({
 			ok: true,
-			total: 3,
-			applied: 3,
+			total: 4,
+			applied: 4,
 			skipped: 0,
 		});
 
@@ -63,9 +85,9 @@ describeWithDatabase("CLI contract", () => {
 		expectSuccess(secondRun);
 		expect(parseLastJsonObject(secondRun.stdout)).toMatchObject({
 			ok: true,
-			total: 3,
+			total: 4,
 			applied: 0,
-			skipped: 3,
+			skipped: 4,
 		});
 	});
 

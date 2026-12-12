@@ -31,7 +31,7 @@ describe("app shell and routes", () => {
 					});
 				}
 				if (path === "/api/auth/logout") {
-					return Response.json({ success: true });
+					return Response.json({ ok: true });
 				}
 				if (path === "/api/protected/profile") {
 					return Response.json({
@@ -58,7 +58,7 @@ describe("app shell and routes", () => {
 			await screen.findByRole("heading", { name: "Welcome to Hono Standard" }),
 		).toBeVisible();
 
-		await view.click(screen.getByRole("link", { name: "Login" }));
+		await view.click(screen.getByRole("link", { name: "Account" }));
 		expect(
 			await screen.findByRole("heading", { name: "Hono Standard" }),
 		).toBeVisible();
@@ -83,7 +83,7 @@ describe("app shell and routes", () => {
 				});
 			}
 			if (path === "/api/auth/logout") {
-				return Response.json({ success: true });
+				return Response.json({ ok: true });
 			}
 			return new Response("not found", { status: 404 });
 		});
