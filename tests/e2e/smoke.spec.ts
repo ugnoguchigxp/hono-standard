@@ -60,7 +60,7 @@ test("drawer contains focus, closes with Escape, and restores the trigger", asyn
 test("showcase reflows at narrow widths and keeps table scrolling inside its panel", async ({
 	page,
 }) => {
-	for (const width of [320, 390, 768]) {
+	for (const width of [320, 390, 721, 768]) {
 		await page.setViewportSize({ width, height: 844 });
 		await page.goto("/showcase?page=1&pageSize=10");
 		await expect(

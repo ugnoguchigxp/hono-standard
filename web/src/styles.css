@@ -848,6 +848,12 @@
 		@apply flex items-center gap-2.5 text-muted;
 	}
 
+	.demo-list li > span,
+	.file-tree li > span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
 	.demo-list .icon,
 	.file-tree .icon {
 		@apply text-brand;
