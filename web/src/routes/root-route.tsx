@@ -44,7 +44,7 @@ function AppLayout() {
 							className="menu-link"
 							activeProps={{ className: "menu-link active" }}
 						>
-							Login
+							Account
 						</Link>
 					</nav>
 					{authUser ? (
@@ -57,20 +57,23 @@ function AppLayout() {
 							</div>
 							<button
 								type="button"
-								className="icon-button"
+								className="auth-open-button"
 								onClick={() => void logoutCurrentUser()}
 								disabled={busy}
-								aria-label="Logout"
-								title="Logout"
 							>
-								<LogOut className="icon" />
+								<LogOut className="icon" aria-hidden="true" />
+								Logout
 							</button>
 						</>
 					) : null}
 				</div>
 			</header>
 
-			{errorText ? <div className="status error">{errorText}</div> : null}
+			{errorText ? (
+				<div className="status error" role="alert">
+					{errorText}
+				</div>
+			) : null}
 
 			<Outlet />
 		</div>

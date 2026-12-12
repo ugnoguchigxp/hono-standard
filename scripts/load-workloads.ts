@@ -1,5 +1,14 @@
 import type { AppDeps } from "../api/app/hono";
-import type { LoadWorkload } from "./load-check";
+import type { LoadWorkload } from "./load-server";
+
+function responseCookie(response: Response, name: string) {
+	const prefix = `${name}=`;
+	return response.headers
+		.getSetCookie()
+		.find((cookie) => cookie.startsWith(prefix))
+		?.split(";", 1)[0]
+		?.slice(prefix.length);
+}
 
 export async function createLoadWorkloads(
 	runtime: AppDeps,
@@ -38,14 +47,16 @@ export async function createLoadWorkloads(
 					},
 					signal: AbortSignal.timeout(10_000),
 				});
-				const cookie = response.headers
-					.getSetCookie()
-					.find((value) => value.startsWith("refresh_token="));
-				if (response.ok && !cookie)
-					throw new Error("Refresh did not rotate its cookie");
-				if (cookie)
-					session.refreshToken =
-						cookie.split(";")[0]?.slice("refresh_token=".length) ?? "";
+				if (response.ok) {
+					const refreshToken = responseCookie(response, "refresh_token");
+					const accessToken = responseCookie(response, "access_token");
+					if (!refreshToken || !accessToken) {
+						await response.arrayBuffer();
+						throw new Error("Refresh did not set both session cookies");
+					}
+					session.refreshToken = refreshToken;
+					session.accessToken = accessToken;
+				}
 				return response;
 			},
 		},

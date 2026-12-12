@@ -1,5 +1,5 @@
 import type { AppDeps } from "../api/app/hono";
-import type { LoadWorkload } from "./load-check";
+import type { LoadWorkload } from "./load-server";
 
 export async function createLoadWorkloads(
 	_runtime: AppDeps,

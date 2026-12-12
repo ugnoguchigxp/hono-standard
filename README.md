@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-%23007ACC.svg?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE.md)
 
-Hono backend と React + Vite frontend を同一 origin で動かす、local SQLite 対応の Web app template です。Drizzle のユーザー認証、httpOnly Cookie による access / refresh token、React Router ベースの画面、コンポーネント showcase を含みます。
+Hono backend と React + Vite frontend を同一 origin で動かす、local SQLite 対応の Web app template です。Drizzle のユーザー認証、HttpOnly Cookie による access / refresh token、TanStack Router ベースの画面、コンポーネント showcase を含みます。
 
 ## 構成
 
@@ -38,7 +38,7 @@ Hono backend と React + Vite frontend を同一 origin で動かす、local SQL
 | Tool | 用途 |
 | --- | --- |
 | Bun 1.4.5 | package manager、runtime、scripts |
-| Node.js | 開発・検証用。22.22.2 以降の 22 系、または 24.15.0 以降の 24 系 |
+| Node.js 24.22.3 | 開発・検証用。CIと同じバージョンは `.node-version` に記載 |
 | SQLite | auth user / refresh token storage |
 
 ## セットアップ
@@ -129,6 +129,7 @@ bun run verify:e2e
 | `bun run verify` | typecheck、lint、format:check、test:coverage、build |
 | `bun run verify:e2e` | Chromium / Firefox / WebKit / mobileのE2E |
 | `bun run verify:load` | 一時DBでprofile読取・refresh書込を3回計測 |
+| `bun run verify:load:sustained` | 合成データ1万件でprofile読取・refresh書込を混在させ、既定10分間計測 |
 | `bun run db:backup <new-file>` | WALを含むオンラインスナップショット |
 | `bun run db:verify-backup <file>` | DB整合性・SHA-256の確認 |
 | `bun run db:restore <snapshot> <new-db>` | 検査後に新しいDBへ復元 |
@@ -157,7 +158,7 @@ bun run verify:e2e
 
 `/api/protected/*` は server-side で `requireAuth` を適用しています。画面だけで保護しているわけではないことを確認するサンプルとして、`/protected` から `/api/protected/profile` を呼び出します。
 
-API request / response の共有 schema は `shared/schemas/` に置きます。Backend route はその schema を `zValidator` で使い、frontend は `api/app/hono.ts` から export される `AppType` を `hono/client` に渡して API 型を共有します。
+API request / response の共有 schema は `shared/schemas/` に置きます。Backend route はその schema を `zValidator` で使い、frontend は `api/app/hono.ts` から export される `AppType` を `hono/client` に渡して API 型を共有します。ログイン・ログアウト・セッション情報・プロフィールの成功応答は、受信時にも共有schemaで検証します。
 
 ## Frontend Routes
 
@@ -167,6 +168,8 @@ API request / response の共有 schema は `shared/schemas/` に置きます。
 | `/showcase` | public | Component showcase |
 | `/login` | public/session-aware | Login。`?redirect=/protected` のような same-origin path redirect を受け付ける |
 | `/protected` | login required | Protected route sample。ログイン後だけ表示し、server protected API も呼び出す |
+
+ヘッダーの「Account」からログインとアカウント確認に進めます。Home と Showcase の初回表示ではセッション照会を行いません。Home の再読み込み後も「Account」を開くとログイン済みのセッションを確認し、ログアウトできます。
 
 ## Build / Runtime
 
@@ -191,7 +194,7 @@ SQLite baseline では `DATABASE_URL` は永続化される file path にして�
 3. SQLと`drizzle/meta/`の変更を一緒にcommitする。
 4. `bun run db:migrate`で適用する。
 
-スキーマに変更がなければSQLは生成されません。適用済みSQLの名前・内容とsnapshotを削除または書き換えず、新しいmigrationを追加してください。既存の`0001_auth.sql`と`0002_refresh_token_reuse_detection.sql`、およびDB内の`hono_standard_schema_migrations`履歴を維持しています。Drizzle Kitは差分生成に使用し、適用はBun用runnerに統一しています。`drizzle-kit migrate`を別途実行して二重の適用履歴を作らないでください。
+スキーマに変更がなければSQLは生成されません。適用済みSQLの名前・内容とsnapshotを維持し、新しいmigrationを追加してください。`0003_dedupe_auth_indexes.sql` は、列の一意制約を保ったまま、メールアドレスと更新トークンの重複索引を削除します。Drizzle Kitは差分生成に使用し、適用はBun用runnerに統一しています。`drizzle-kit migrate`を別途実行して二重の適用履歴を作らないでください。
 
 マイグレーションはファイルごとのtransactionで適用し、commit前に`PRAGMA foreign_key_check`で整合性を検査します。違反があればデータ変更と適用履歴をともにrollbackします。SQLiteの[テーブル再構築手順](https://www.sqlite.org/lang_altertable.html#making_other_kinds_of_table_schema_changes)に従い、migration専用connectionではforeign key enforcementを無効にして検査するため、親テーブルの作り直しによる意図しないcascade削除も防ぎます。
 
@@ -226,9 +229,9 @@ bun run verify:e2e
 
 `verify` は `typecheck`、Biome `lint`、`format:check`、Vitest coverage（unit test と threshold）、production build を含みます。test を coverage とは別に重ねて実行しません。`verify:e2e` は Playwrightでpublic screens、login、protected route、logout失敗と再試行、アカウント切替、複数タブの更新、Dialog・Drawer・Tabsのキーボード操作とモバイルの横溢れを確認します。対象はChromium・Firefox・WebKitとモバイル2構成です。初回は`bunx playwright install --with-deps chromium firefox webkit`を実行してください。
 
-dependency auditはnetworkを使うためlocalの`verify`には含めず、GitHub Actionsで`bun run audit`を必須実行します。
+dependency auditはnetworkを使うためlocalの`verify`には含めず、GitHub Actionsで`bun run audit`を必須実行します。標準構成と生成した認証なし版で、初期化・標準検証・E2E・短時間の負荷試験を実行します。
 
-pre-commitは`verify:commit`（typecheck / lint / format check）に限定し、test:coverage / buildを含む完全な`verify`はpre-pushとCIで実行します。
+Gitフックを使用する場合は、`git config --get core.hooksPath` で現在の設定を確認します。設定が空のcloneでは `git config --local core.hooksPath .husky` で有効化し、`git hook run pre-commit` で確認できます。既存のフック設定がある場合は、その設定を確認のうえ既存フックへ組み込んでください。pre-commitは `verify:commit`（typecheck / lint / format check）、pre-pushは `verify` を実行します。
 
 Delivery の必須 Gate、リスクに応じて追加する mutation / performance / vulnWorkbench security diagnostics、結果と証拠の扱いは [`docs/delivery-quality-gates.md`](docs/delivery-quality-gates.md) を参照してください。
 
@@ -241,6 +244,7 @@ Delivery の必須 Gate、リスクに応じて追加する mutation / performan
 - Drizzle は前提です。DB driver / schema / migration の大きな差分は `variant/*` branch で管理します。
 - `main` は SQLite baseline です。Turso / PostgreSQL / pgvector は `docs/template-variant-management.md` の contract に沿って branch を分けます。
 - 認証は optional UI として残しています。Home と Showcase は未ログインでも表示されます。
+- 表・ダイアログ・タブは `web/src/components/ui/` から利用できます。Showcaseの表では `views/showcase-view.tsx` がページと並び順をURLに同期し、表コンポーネントがデータの表示と操作を担当します。表示設定とデモ用データは `web/src/domains/showcase/` を参照してください。
 - `/protected` と `/api/protected/profile` は protected route の最小サンプルです。新しい login-required 画面や API を追加するときの起点にしてください。
 - SQLite は auth user と refresh token 保存に使います。
 - clone 後は `package.json` の name / description、README、`.env.example`、DB 名、cookie/CORS/security 設定を利用先に合わせて見直してください。
@@ -279,7 +283,7 @@ bun run verify
 bun run verify:e2e
 ```
 
-generatorは現在のworktreeにあるGit管理対象と未追跡・非ignoreのsourceを新規directoryへコピーし、`api/modules/auth/`、auth/protected route、login/protected/showcase UI、admin CLI、auth migrationと関連dependencyを除去します。既存directoryへの上書きと元checkoutの変更は拒否し、生成途中で失敗した場合は不完全な出力先を削除します。
+generatorはGitでcloneした作業ディレクトリで実行します。現在の追跡対象と、未追跡かつignoreされていないファイルをコピーし、認証・保護画面・Showcase・管理者CLI・認証用migration・関連dependencyを除去します。`.git` のないソースアーカイブから使う場合は、Git cloneを取得してください。既存directoryへの上書きを拒否し、生成途中で失敗した場合は不完全な出力先を削除します。
 
 生成したauthless templateを保守対象へ昇格する場合は、次を最低限の完了条件にします。
 

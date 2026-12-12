@@ -4,6 +4,8 @@ Hono APIとReact/Vite frontendを同一originで配信する、認証・protecte
 
 ## Setup
 
+CIと同じツールチェーンは Bun 1.4.5 と `.node-version` に記載の Node.js です。
+
 ```bash
 bun run bootstrap
 bun run dev
