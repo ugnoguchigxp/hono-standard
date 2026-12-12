@@ -2,15 +2,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
 	createContext,
+	type ReactNode,
 	useContext,
 	useEffect,
 	useMemo,
 	useState,
-	type ReactNode,
 } from "react";
 import {
-	authMeQueryKey,
 	type AuthUser,
+	setSessionUser,
 	UNAUTHORIZED_EVENT_NAME,
 	useCurrentUserQuery,
 	useLoginMutation,
@@ -31,10 +31,6 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-const isUnauthorizedError = (error: unknown): boolean =>
-	error instanceof Error &&
-	(error.message === "Unauthorized" || error.message.includes("401"));
 
 export function useAuth() {
 	const value = useContext(AuthContext);
@@ -58,7 +54,7 @@ export function AuthProvider({
 	const meQuery = useCurrentUserQuery(sessionCheckEnabled);
 
 	useEffect(() => {
-		if (meQuery.error && !isUnauthorizedError(meQuery.error)) {
+		if (meQuery.error) {
 			setErrorText(
 				meQuery.error instanceof Error
 					? meQuery.error.message
@@ -69,7 +65,7 @@ export function AuthProvider({
 
 	useEffect(() => {
 		const onUnauthorized = () => {
-			client.setQueryData(authMeQueryKey, null);
+			void setSessionUser(client, null);
 			setErrorText("Session expired.");
 		};
 		window.addEventListener(UNAUTHORIZED_EVENT_NAME, onUnauthorized);
@@ -83,13 +79,22 @@ export function AuthProvider({
 			await navigate({ to: variables.redirectTo ?? "/" });
 		},
 		onError: (error) => {
-			setErrorText(error instanceof Error ? error.message : "Login failed.");
+			setErrorText(
+				error instanceof TypeError
+					? "ログインに接続できませんでした。もう一度お試しください。"
+					: error instanceof Error
+						? error.message
+						: "Login failed.",
+			);
 		},
 	});
 
 	const logoutMutation = useLogoutMutation({
-		onSettled: async () => {
+		onSuccess: async () => {
 			setErrorText(null);
+		},
+		onError: () => {
+			setErrorText("Logout failed. Please try again.");
 		},
 	});
 
@@ -113,7 +118,11 @@ export function AuthProvider({
 				}
 			},
 			logoutCurrentUser: async () => {
-				await logoutMutation.mutateAsync();
+				try {
+					await logoutMutation.mutateAsync();
+				} catch {
+					// The mutation keeps the session and exposes a retryable error.
+				}
 			},
 		}),
 		[

@@ -1,13 +1,34 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { scryptSync } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppEnv } from "../../app/env";
+import { HttpError } from "../../app/http-error";
 import type { AppDatabase, AppDatabaseClient } from "../../db";
 import { createSingleWriterClient } from "../../db/client";
-import type { AppEnv } from "../../app/env";
 import { AuthService } from "./auth.service";
-import { HttpError } from "../../app/http-error";
-import { hashPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
+
+function createMockDb() {
+	return {
+		query: {
+			users: {
+				findFirst: vi.fn(),
+			},
+			refreshTokens: {
+				findFirst: vi.fn(),
+			},
+		},
+		update: vi.fn().mockReturnThis(),
+		set: vi.fn().mockReturnThis(),
+		where: vi.fn().mockReturnThis(),
+		insert: vi.fn().mockReturnThis(),
+		values: vi.fn().mockReturnThis(),
+		returning: vi.fn(),
+		delete: vi.fn().mockReturnThis(),
+	};
+}
 
 describe("AuthService", () => {
-	let mockDb: any;
+	let mockDb: ReturnType<typeof createMockDb>;
 	let mockDatabaseClient: AppDatabaseClient;
 	let mockEnv: AppEnv;
 	let authService: AuthService;
@@ -31,23 +52,7 @@ describe("AuthService", () => {
 			jwtRefreshExpiresIn: "7d",
 		} as unknown as AppEnv;
 
-		mockDb = {
-			query: {
-				users: {
-					findFirst: vi.fn(),
-				},
-				refreshTokens: {
-					findFirst: vi.fn(),
-				},
-			},
-			update: vi.fn().mockReturnThis(),
-			set: vi.fn().mockReturnThis(),
-			where: vi.fn().mockReturnThis(),
-			insert: vi.fn().mockReturnThis(),
-			values: vi.fn().mockReturnThis(),
-			returning: vi.fn(),
-			delete: vi.fn().mockReturnThis(),
-		};
+		mockDb = createMockDb();
 
 		const database = mockDb as unknown as AppDatabase;
 		mockDatabaseClient = {
@@ -81,6 +86,19 @@ describe("AuthService", () => {
 			const user = await authService.findUserById("non-existent");
 			expect(user).toBeNull();
 		});
+
+		it("normalizes unknown stored roles", async () => {
+			mockDb.query.users.findFirst.mockResolvedValue({
+				...testUserRow,
+				role: "legacy-role",
+			});
+
+			await expect(
+				authService.findUserById(testUserRow.id),
+			).resolves.toMatchObject({
+				role: "member",
+			});
+		});
 	});
 
 	describe("findUserByEmail", () => {
@@ -94,6 +112,27 @@ describe("AuthService", () => {
 	});
 
 	describe("login", () => {
+		it("upgrades a legacy password only after successful authentication", async () => {
+			const salt = "12".repeat(16);
+			const legacyHash = `s1$${salt}$${scryptSync("password123", salt, 64, { N: 16384, r: 8, p: 1 }).toString("hex")}`;
+			mockDb.query.users.findFirst.mockResolvedValue({
+				...testUserRow,
+				passwordHash: legacyHash,
+			});
+			await expect(
+				authService.login({ email: testUserRow.email, password: "wrong" }),
+			).rejects.toThrow("Invalid email or password.");
+			expect(mockDb.update).not.toHaveBeenCalled();
+			await authService.login({
+				email: testUserRow.email,
+				password: "password123",
+			});
+			const updated = mockDb.set.mock.calls[0]?.[0] as { passwordHash: string };
+			expect(updated.passwordHash).toMatch(/^s2\$/);
+			expect(await verifyPassword("password123", updated.passwordHash)).toBe(
+				true,
+			);
+		});
 		it("should login successfully and return tokens", async () => {
 			mockDb.query.users.findFirst.mockResolvedValue(testUserRow);
 
@@ -173,7 +212,7 @@ describe("AuthService", () => {
 					email: testUserRow.email,
 					role: "member",
 				},
-				createSingleWriterClient(mockInsertDb as any),
+				createSingleWriterClient(mockInsertDb as unknown as AppDatabase),
 				mockEnv,
 			);
 
@@ -210,7 +249,7 @@ describe("AuthService", () => {
 					where: vi.fn().mockResolvedValue(undefined),
 					insert: vi.fn().mockReturnThis(),
 					values: vi.fn().mockResolvedValue(undefined),
-				} as any),
+				} as unknown as AppDatabase),
 				mockEnv,
 			);
 

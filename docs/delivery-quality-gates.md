@@ -100,8 +100,7 @@ bun run verify
 - TypeScript typecheck。
 - Biome lint。
 - format check。
-- Vitest unit / contract / integration tests。
-- coverage threshold。
+- Vitest coverage（unit / contract / integration tests と threshold）。
 - production build。
 
 合格基準:
@@ -117,7 +116,7 @@ bun run verify
 
 ### `DQ-COV-001`: Coverage threshold
 
-このテンプレートの既定 threshold は、測定対象の lines、branches、functions、statements すべて `80%` です。
+このテンプレートの既定 threshold は、測定対象の lines、branches、functions、statements すべて `95%` です。
 
 合格基準:
 
@@ -125,7 +124,7 @@ bun run verify
 - coverage 対象範囲が README または test config と一致する。
 - entrypoint、generated code、薄い adapter などを除外する場合は、除外理由を test config に残す。
 
-テンプレートの unit coverage は `api/**/*.ts`、`shared/**/*.ts`、`web/**/*.ts` のテスト可能なロジックを対象とします。React の composition、view、presentation を担う `.tsx` は browser smoke / E2E で検証します。プロダクトで `.tsx` に状態遷移や業務判断を追加した場合は、ロジックをテスト可能な module へ分離するか、対象を拡張して component test を追加します。
+テンプレートの unit coverage は `api/**/*.ts`、`shared/**/*.ts`、`web/src/**/*.{ts,tsx}` を対象とします。React component / hook / route は jsdom と Testing Library で利用者操作および状態遷移を検証します。CLI と HTTP server の process 起動は `import.meta.main` で隔離し、導出可能な関数を unit test します。Playwright smoke はブラウザ導線の補完であり、unit coverage から db / server / web routes を除外する理由にはしません。entrypoint や generated code を除外する場合だけ、除外理由を `vitest.config.ts` に残します。
 
 coverage は未実行コードを発見するための下限であり、仕様の正しさや assertion の有効性を単独では保証しません。
 
@@ -140,7 +139,8 @@ bun run verify:e2e
 Template Snapshot の最小 smoke scope:
 
 - public screen が表示できる。
-- `/api/health` が成功する。
+- `/api/health` とDB準備確認の `/api/ready` が成功する。
+- Chromium / Firefox / WebKitとモバイル2構成で確認する。
 - auth を含む variant では login、protected route、logout が成立する。
 - variant / overlay 固有の runtime または rendering contract を確認する。
 
@@ -198,6 +198,9 @@ Trigger:
 - 仕様が不明なら合格扱いにせず、仕様判断へ戻す。
 
 ### `DQ-PERF-001`: Performance verification
+
+ローカルの比較用コマンドは`bun run verify:load`です。一時DBで3回計測し、認証付き構成はprofile読取とrefresh書込、認証なし構成はhealth/readinessを測ります。既定値は小規模な動作確認用であり、Delivery対象のSLOを保証しません。引数と測定範囲は[運用ガイド](operations.md)を参照してください。
+
 
 Trigger:
 

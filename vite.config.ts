@@ -9,10 +9,12 @@ import {
 } from "./api/app/security-headers";
 import { APP_CONFIG_DEFAULTS } from "./api/config/appDefaults";
 
-export default defineConfig(({ mode, isSsrBuild }) => {
+export default defineConfig(({ mode, command, isSsrBuild }) => {
 	// Load env file from project root (one level up from 'web' root)
 	const env = loadEnv(mode, __dirname, "");
 	Object.assign(process.env, env);
+	// A runtime .env must never turn a production bundle into a development build.
+	if (command === "build") process.env.NODE_ENV = "production";
 
 	return {
 		root: "web",
@@ -60,6 +62,8 @@ export default defineConfig(({ mode, isSsrBuild }) => {
 							},
 							{
 								name: "tanstack-table",
+								// Router also uses TanStack Store. Keep shared dependencies outside the lazy table chunk.
+								includeDependenciesRecursively: false,
 								test: /node_modules[\\/]@tanstack[\\/](?:react-table|table-core)[\\/]/,
 								priority: 40,
 							},
@@ -75,11 +79,13 @@ export default defineConfig(({ mode, isSsrBuild }) => {
 							},
 							{
 								name: "icons",
+								entriesAware: true,
 								test: /node_modules[\\/]lucide-react[\\/]/,
 								priority: 30,
 							},
 							{
 								name: "vendor",
+								entriesAware: true,
 								test: /node_modules/,
 								priority: 10,
 							},

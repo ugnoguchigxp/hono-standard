@@ -3,10 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 
 const REMOVED_PATHS = [
+	".github/workflows/verify-authless.yml",
 	"CHANGELOG.md",
 	"CONTRIBUTING.md",
 	"SECURITY.md",
 	"api/cli/auth-create-admin.ts",
+	"api/cli/auth-create-admin.test.ts",
 	"api/middleware/auth.test.ts",
 	"api/middleware/auth.ts",
 	"api/modules/auth",
@@ -16,10 +18,14 @@ const REMOVED_PATHS = [
 	"api/routes/protected.route.ts",
 	"drizzle/0001_auth.sql",
 	"drizzle/0002_refresh_token_reuse_detection.sql",
+	"drizzle/0003_dedupe_auth_indexes.sql",
+	"drizzle/meta",
 	"docs/template-variant-management.md",
 	"scripts/create-authless.test.ts",
 	"scripts/create-authless.ts",
+	"scripts/load-sustained.ts",
 	"scripts/seed-dev.ts",
+	"tests/e2e/showcase-ssr.spec.ts",
 	"shared/schemas/auth.schema.ts",
 	"shared/schemas/protected.schema.test.ts",
 	"shared/schemas/protected.schema.ts",
@@ -27,11 +33,19 @@ const REMOVED_PATHS = [
 	"web/src/api-hooks.test.ts",
 	"web/src/api.test.ts",
 	"web/src/api.ts",
+	"web/src/session-cache.test.ts",
+	"web/src/session-lock.test.ts",
 	"web/src/auth-context.test.tsx",
 	"web/src/auth-context.tsx",
+	"web/src/entry-server.test.ts",
 	"web/src/components/dev-error-panel.test.tsx",
 	"web/src/components/dev-error-panel.tsx",
+	"web/src/components/ui/data-table.tsx",
+	"web/src/components/ui/data-table.test.tsx",
+	"web/src/components/ui/dialog.tsx",
+	"web/src/components/ui/tabs.tsx",
 	"web/src/domains/auth",
+	"web/src/domains/showcase",
 	"web/src/routes/login-route.tsx",
 	"web/src/routes/login-search.ts",
 	"web/src/routes/protected-route.tsx",
@@ -121,6 +135,7 @@ function updatePackageManifest(targetRoot: string): void {
 	delete manifest.scripts["auth:create-admin"];
 	delete manifest.scripts["seed:dev"];
 	delete manifest.scripts["template:authless"];
+	delete manifest.scripts["verify:load:sustained"];
 	for (const dependency of REMOVED_DEPENDENCIES) {
 		delete manifest.dependencies[dependency];
 	}

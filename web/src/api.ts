@@ -1,24 +1,42 @@
-import {
-	useMutation,
-	useQuery,
-	useQueryClient,
-	type UseMutationOptions,
-} from "@tanstack/react-query";
 import type { AppType } from "@api/app/hono";
-import { hc } from "hono/client";
 import type {
 	AuthResponse,
 	AuthSessionUser,
 	LoginInput,
-	LogoutResponse,
 } from "@shared/schemas/auth.schema";
 import type { ProtectedProfileResponse } from "@shared/schemas/protected.schema";
+import {
+	type QueryClient,
+	type UseMutationOptions,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { hc } from "hono/client";
+import type { ZodType } from "zod";
 
 export type AuthUser = AuthSessionUser;
 export type LoginParams = LoginInput & {
 	redirectTo?: string;
 };
 export type LoginResponse = AuthResponse;
+
+export class ApiStatusError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+		this.name = "ApiStatusError";
+	}
+}
+
+export class ApiResponseFormatError extends Error {
+	constructor() {
+		super("Invalid API response.");
+		this.name = "ApiResponseFormatError";
+	}
+}
 
 export const UNAUTHORIZED_EVENT_NAME = "hono-standard:unauthorized";
 export const authMeQueryKey = ["auth", "me"] as const;
@@ -58,15 +76,75 @@ const getRequestPath = (input: RequestInfo | URL): string => {
 
 const isAuthPath = (path: string): boolean => path.startsWith("/api/auth/");
 
-const canRetryWithRefresh = (path: string): boolean => !isAuthPath(path);
+const canRetryWithRefresh = (path: string): boolean =>
+	path === "/api/auth/me" || !isAuthPath(path);
+
+let refreshPromise: Promise<boolean> | undefined;
+let sessionVersion = 0;
+
+const browserLocks = () =>
+	typeof window === "undefined" ? undefined : globalThis.navigator?.locks;
+
+async function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
+	const locks = browserLocks();
+	return locks
+		? await locks.request("hono-standard:session", operation)
+		: await operation();
+}
+
+function refreshSession(): Promise<boolean> {
+	// Without a cross-tab lock, require sign-in instead of racing token rotation.
+	if (typeof window !== "undefined" && !browserLocks()) {
+		return Promise.resolve(false);
+	}
+	if (!refreshPromise) {
+		refreshPromise = withSessionLock(async () => {
+			if (browserLocks()) {
+				// A different tab may have restored the cookie while we waited.
+				const current = await fetch("/api/auth/me", {
+					credentials: "include",
+				});
+				if (current.ok) return true;
+				if (current.status !== 401) {
+					throw new ApiStatusError(
+						current.status,
+						await parseErrorMessage(current),
+					);
+				}
+			}
+			const response = await fetch("/api/auth/refresh", {
+				method: "POST",
+				credentials: "include",
+			});
+			if (!response.ok && response.status !== 401) {
+				throw new ApiStatusError(
+					response.status,
+					await parseErrorMessage(response),
+				);
+			}
+			return response.ok;
+		})
+			.then((restored) => {
+				if (restored) sessionVersion += 1;
+				return restored;
+			})
+			.finally(() => {
+				refreshPromise = undefined;
+			});
+	}
+	return refreshPromise;
+}
 
 const shouldNotifyUnauthorized = (path: string): boolean => !isAuthPath(path);
 
-const parseErrorMessage = async (response: Response): Promise<string> => {
+const parseErrorMessage = async (
+	response: Pick<Response, "status" | "json">,
+): Promise<string> => {
 	let message = `Request failed: ${response.status}`;
 	try {
 		const data = (await response.json()) as { message?: string };
-		if (data.message) message = data.message;
+		if (typeof data?.message === "string" && data.message)
+			message = data.message;
 	} catch {
 		// Non-JSON error responses keep the status-derived message.
 	}
@@ -87,14 +165,17 @@ const customFetch = async (
 			credentials: "include",
 		});
 
+	const requestSessionVersion = sessionVersion;
 	let response = await execute();
+	init?.signal?.throwIfAborted();
 	if (response.status === 401 && canRetryWithRefresh(requestPath)) {
-		const refreshResponse = await fetch("/api/auth/refresh", {
-			method: "POST",
-			credentials: "include",
-		});
-		if (refreshResponse.ok) response = await execute();
+		// Share rotation across concurrent requests, including late 401 responses.
+		if (requestSessionVersion !== sessionVersion || (await refreshSession())) {
+			init?.signal?.throwIfAborted();
+			response = await execute();
+		}
 	}
+	init?.signal?.throwIfAborted();
 
 	if (response.status === 401 && shouldNotifyUnauthorized(requestPath)) {
 		notifyUnauthorized();
@@ -106,41 +187,80 @@ const client = hc<AppType>("/api", {
 	fetch: customFetch,
 });
 
-async function parseJsonResponse<T>(response: Response): Promise<T> {
+async function parseJsonResponse<T>(
+	response: Pick<Response, "ok" | "status" | "json">,
+	getSchema: () => Promise<ZodType<T>>,
+): Promise<T> {
 	if (!response.ok) {
-		throw new Error(await parseErrorMessage(response));
+		throw new ApiStatusError(
+			response.status,
+			await parseErrorMessage(response),
+		);
 	}
-	return (await response.json()) as T;
+	const body: unknown = await response.json().catch((error: unknown) => {
+		if (error instanceof SyntaxError) throw new ApiResponseFormatError();
+		throw error;
+	});
+	const schema = await getSchema();
+	const result = schema.safeParse(body);
+	if (!result.success) throw new ApiResponseFormatError();
+	return result.data;
 }
 
+const authResponseValidator = async () =>
+	(await import("../../shared/schemas/auth.schema")).authResponseSchema;
+
 export async function login(params: LoginParams): Promise<LoginResponse> {
-	const response = await client.auth.login.$post({
-		json: {
-			email: params.email,
-			password: params.password,
-		},
+	return withSessionLock(async () => {
+		const response = await client.auth.login.$post({
+			json: {
+				email: params.email,
+				password: params.password,
+			},
+		});
+		if (response.ok) sessionVersion += 1;
+		return parseJsonResponse(response, authResponseValidator);
 	});
-	return parseJsonResponse<LoginResponse>(response);
 }
 
 export async function logout(): Promise<void> {
-	const response = await client.auth.logout.$post();
-	await parseJsonResponse<LogoutResponse>(response);
+	return withSessionLock(async () => {
+		const response = await client.auth.logout.$post();
+		await parseJsonResponse(
+			response,
+			async () =>
+				(await import("../../shared/schemas/auth.schema")).logoutResponseSchema,
+		);
+		sessionVersion += 1;
+	});
 }
 
-export async function fetchMe(): Promise<AuthUser | null> {
-	const rawResponse = await client.auth.me.$get();
+export async function fetchMe({
+	signal,
+}: {
+	signal?: AbortSignal;
+} = {}): Promise<AuthUser | null> {
+	const rawResponse = await client.auth.me.$get(undefined, {
+		init: { signal },
+	});
 	if (rawResponse.status === 401) return null;
 
-	const response = await parseJsonResponse<AuthResponse>(rawResponse);
+	const response = await parseJsonResponse(rawResponse, authResponseValidator);
 	return response.user;
 }
 
 export type ProtectedProfile = ProtectedProfileResponse["profile"];
 
-export async function fetchProtectedProfile(): Promise<ProtectedProfile> {
-	const response = await parseJsonResponse<ProtectedProfileResponse>(
-		await client.protected.profile.$get(),
+export async function fetchProtectedProfile({
+	signal,
+}: {
+	signal?: AbortSignal;
+} = {}): Promise<ProtectedProfile> {
+	const response = await parseJsonResponse(
+		await client.protected.profile.$get(undefined, { init: { signal } }),
+		async () =>
+			(await import("../../shared/schemas/protected.schema"))
+				.protectedProfileResponseSchema,
 	);
 	return response.profile;
 }
@@ -153,12 +273,24 @@ export function useCurrentUserQuery(enabled = true) {
 	});
 }
 
-export function useProtectedProfileQuery(enabled = true) {
+export function useProtectedProfileQuery(userId?: string) {
 	return useQuery<ProtectedProfile, Error>({
-		queryKey: protectedProfileQueryKey,
+		queryKey: [...protectedProfileQueryKey, userId ?? null],
 		queryFn: fetchProtectedProfile,
-		enabled,
+		enabled: Boolean(userId),
 	});
+}
+
+export async function setSessionUser(
+	queryClient: QueryClient,
+	user: AuthUser | null,
+) {
+	await queryClient.cancelQueries({
+		predicate: (query) =>
+			query.queryKey[0] === "auth" || query.queryKey[0] === "protected",
+	});
+	queryClient.removeQueries({ queryKey: ["protected"] });
+	queryClient.setQueryData(authMeQueryKey, user);
 }
 
 export function useLoginMutation(options?: LoginMutationOptions) {
@@ -166,8 +298,15 @@ export function useLoginMutation(options?: LoginMutationOptions) {
 	return useMutation<LoginResponse, Error, LoginParams>({
 		mutationFn: login,
 		...options,
+		onError: async (error, variables, onMutateResult, context) => {
+			// A successful HTTP response may already have replaced the browser cookies.
+			if (error instanceof ApiResponseFormatError) {
+				await setSessionUser(queryClient, null);
+			}
+			await options?.onError?.(error, variables, onMutateResult, context);
+		},
 		onSuccess: async (response, variables, onMutateResult, context) => {
-			queryClient.setQueryData(authMeQueryKey, response.user);
+			await setSessionUser(queryClient, response.user);
 			await options?.onSuccess?.(response, variables, onMutateResult, context);
 		},
 	});
@@ -178,15 +317,9 @@ export function useLogoutMutation(options?: LogoutMutationOptions) {
 	return useMutation<void, Error, void>({
 		mutationFn: logout,
 		...options,
-		onSettled: async (data, error, variables, onMutateResult, context) => {
-			queryClient.setQueryData(authMeQueryKey, null);
-			await options?.onSettled?.(
-				data,
-				error,
-				variables,
-				onMutateResult,
-				context,
-			);
+		onSuccess: async (data, variables, onMutateResult, context) => {
+			await setSessionUser(queryClient, null);
+			await options?.onSuccess?.(data, variables, onMutateResult, context);
 		},
 	});
 }

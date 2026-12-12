@@ -1,10 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { serveStatic } from "hono/bun";
-import { csrf } from "hono/csrf";
 import { Hono } from "hono";
+import { serveStatic } from "hono/bun";
 import { cors } from "hono/cors";
+import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import type { DbRuntime } from "../db";
@@ -12,11 +11,13 @@ import { createDbRuntime } from "../db";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { createRequestLogger } from "../middleware/request-logger";
 import { AuthService } from "../modules/auth/auth.service";
-import { HttpError } from "./http-error";
 import { createAuthRoute } from "../routes/auth.route";
 import { createHealthRoute } from "../routes/health.route";
+import { createReadyRoute } from "../routes/ready.route";
 import { createProtectedRoute } from "../routes/protected.route";
-import { readAppEnv, type AppEnv } from "./env";
+import { type AppEnv, readAppEnv } from "./env";
+import { HttpError } from "./http-error";
+import { renderWebDocument } from "./render-web-document";
 import { appContentSecurityPolicy } from "./security-headers";
 import {
 	createStructuredLogRecord,
@@ -55,14 +56,14 @@ export async function getAppRuntime(): Promise<AppDeps> {
 
 const distWebRoot = path.resolve(process.cwd(), "dist-web");
 const distWebIndex = path.resolve(distWebRoot, "index.html");
-const distServerEntry = path.resolve(
-	process.cwd(),
-	"dist-server/entry-server.js",
-);
 
 export function createApiRoutes(deps: AppDeps) {
 	return new Hono()
 		.route("/health", createHealthRoute())
+		.route(
+			"/ready",
+			createReadyRoute(() => deps.dbRuntime.checkReady()),
+		)
 		.use(
 			"/protected/*",
 			requireAuth({
@@ -185,17 +186,7 @@ export function createApp(deps: AppDeps) {
 		}
 		try {
 			const html = await fs.readFile(distWebIndex, "utf8");
-			try {
-				const ssrModule = (await import(
-					pathToFileURL(distServerEntry).href
-				)) as {
-					render: (url: string) => Promise<{ html: string }>;
-				};
-				const rendered = await ssrModule.render(c.req.path);
-				return c.html(html.replace("<!--ssr-outlet-->", rendered.html));
-			} catch {
-				return c.html(html);
-			}
+			return c.html(await renderWebDocument(html, c.req.url));
 		} catch {
 			return c.text(
 				"Frontend is not built. Run `bun run build:web` or `bun run dev`.",

@@ -14,8 +14,10 @@ const routeTree = rootRoute.addChildren([
 
 type RouterOptions = Parameters<typeof createRouter>[0];
 
-export function createAppRouter(history?: RouterOptions["history"]) {
-	return createRouter({ routeTree, history });
+export function createAppRouter(
+	options: Pick<RouterOptions, "history" | "isServer"> = {},
+) {
+	return createRouter({ routeTree, ...options });
 }
 
 export const router = createAppRouter();

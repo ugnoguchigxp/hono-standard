@@ -21,8 +21,9 @@ bun run audit
 bun run verify:e2e
 ```
 
-- `verify` は typecheck、lint、format、unit test、coverage、production build を確認します。
+- `verify` は typecheck、lint、format、coverage（unit test を含む）、production build を確認します。
 - `audit` は lockfile 上の production / development dependency を確認します。
+- リリース担当者は月に一度とリリース前に監査結果を確認します。指摘された依存の導入経路と修正版を確認し、該当する固定値と `bun.lock` を一緒に更新します。固定インストール、依存監査、標準検証、関連するE2Eが通ることを確認してから共有します。
 - `verify:e2e` は public route、login、protected route、logout の smoke test を実行します。
 - migration を追加した場合は、空の database へ全 migration を順に適用できることを確認します。
 - authless の対象ファイルを変更した場合は、`bun run template:authless -- <new-directory>` の生成物でも同じ確認を行います。
