@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv } from "../app/env";
 
 const { clients, query, connect, end, Client, readdir, readFile } = vi.hoisted(
@@ -31,6 +31,11 @@ vi.mock("pg", () => ({ Client }));
 vi.mock("node:fs/promises", () => ({ readdir, readFile }));
 
 describe("runMigrations", () => {
+	beforeEach(() => {
+		clients.length = 0;
+		vi.resetAllMocks();
+	});
+
 	it("applies pending PostgreSQL migrations and closes the client", async () => {
 		readdir.mockResolvedValue([
 			{ name: "0001_init.sql", isFile: () => true },
@@ -75,7 +80,23 @@ describe("runMigrations", () => {
 			} as AppEnv),
 		).rejects.toThrow("migration sql failed");
 		expect(query).toHaveBeenCalledWith("ROLLBACK");
-		expect(end).toHaveBeenCalledTimes(2);
-		expect(clients).toHaveLength(2);
+		expect(end).toHaveBeenCalledOnce();
+		expect(clients).toHaveLength(1);
+	});
+
+	it("skips recorded migrations and closes the client without a write transaction", async () => {
+		readdir.mockResolvedValue([{ name: "0001_init.sql", isFile: () => true }]);
+		query
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce({ rows: [{ filename: "0001_init.sql" }] });
+		const { runMigrations } = await import("./migrate");
+		await expect(
+			runMigrations({
+				databaseUrl: "postgres://localhost/hono_standard",
+			} as AppEnv),
+		).resolves.toEqual({ ok: true, total: 1, applied: 0, skipped: 1 });
+		expect(readFile).not.toHaveBeenCalled();
+		expect(query).not.toHaveBeenCalledWith("BEGIN");
+		expect(end).toHaveBeenCalledOnce();
 	});
 });

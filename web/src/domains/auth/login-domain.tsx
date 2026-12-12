@@ -24,7 +24,7 @@ export const LoginDomainSection = ({
 		register,
 		handleSubmit,
 		resetField,
-		formState: { isSubmitting },
+		formState: { errors, isSubmitting },
 	} = useForm<LoginFormValues>({
 		defaultValues: {
 			email: "",
@@ -60,7 +60,11 @@ export const LoginDomainSection = ({
 					</div>
 					<div className="auth-accent-line" />
 				</div>
-				<form className="auth-form" onSubmit={handleSubmit(submitLogin)}>
+				<form
+					className="auth-form"
+					noValidate
+					onSubmit={handleSubmit(submitLogin)}
+				>
 					<label htmlFor="login-email">Email</label>
 					<div className="auth-input-wrap">
 						<AtSign className="icon" />
@@ -69,9 +73,29 @@ export const LoginDomainSection = ({
 							type="email"
 							placeholder="admin@example.com"
 							autoComplete="username"
-							{...register("email", { required: true })}
+							required
+							aria-invalid={!!errors.email}
+							aria-describedby={errors.email ? "login-email-error" : undefined}
+							{...register("email", {
+								setValueAs: (value: string) => value.trim(),
+								required: "メールアドレスを入力してください。",
+								validate: async (value) => {
+									const { loginSchema } = await import(
+										"../../../../shared/schemas/auth.schema"
+									);
+									return (
+										loginSchema.shape.email.safeParse(value).success ||
+										"メールアドレスの形式を確認してください。"
+									);
+								},
+							})}
 						/>
 					</div>
+					{errors.email && (
+						<p id="login-email-error" className="auth-field-error">
+							{errors.email.message}
+						</p>
+					)}
 					<label htmlFor="login-password">Password</label>
 					<div className="auth-input-wrap">
 						<KeyRound className="icon" />
@@ -80,9 +104,21 @@ export const LoginDomainSection = ({
 							type="password"
 							placeholder="********"
 							autoComplete="current-password"
-							{...register("password", { required: true })}
+							required
+							aria-invalid={!!errors.password}
+							aria-describedby={
+								errors.password ? "login-password-error" : undefined
+							}
+							{...register("password", {
+								required: "パスワードを入力してください。",
+							})}
 						/>
 					</div>
+					{errors.password && (
+						<p id="login-password-error" className="auth-field-error">
+							{errors.password.message}
+						</p>
+					)}
 					<button
 						type="submit"
 						className="auth-submit"

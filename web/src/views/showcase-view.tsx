@@ -1,27 +1,10 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
-	type ColumnDef,
-	createPaginatedRowModel,
-	createSortedRowModel,
-	flexRender,
-	rowPaginationFeature,
-	rowSortingFeature,
-	sortFn_alphanumeric,
-	sortFn_text,
-	type SortingState,
-	tableFeatures,
-	useTable,
-} from "@tanstack/react-table";
-import {
-	ArrowDown,
-	ArrowUp,
-	ArrowUpDown,
 	Bell,
 	Calendar,
 	Check,
 	ChevronDown,
 	Copy,
-	CreditCard,
 	FileText,
 	Folder,
 	Grid2X2,
@@ -30,7 +13,6 @@ import {
 	LoaderCircle,
 	Mail,
 	MoreHorizontal,
-	PanelRight,
 	Search,
 	Settings,
 	ShieldCheck,
@@ -38,108 +20,80 @@ import {
 	Star,
 	X,
 } from "lucide-react";
-import {
-	type CSSProperties,
-	type KeyboardEvent,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
-import {
-	type ShowcaseDensity,
-	type ShowcaseFontSize,
-	type ShowcaseRadius,
-	type ShowcaseTheme,
-	showcaseDensityOptions,
-	showcaseFontSizeOptions,
-	showcaseRadiusOptions,
-	showcaseThemeOptions,
-	useShowcaseSettings,
-} from "../showcase-settings-context";
+import { useMemo, useState } from "react";
+import { DataTable, type DataTableColumn } from "../components/ui/data-table";
+import { Tabs } from "../components/ui/tabs";
+import { ShowcaseAppearance } from "../domains/showcase/showcase-appearance";
+import { showcaseInventory } from "../domains/showcase/showcase-inventory";
+import { ShowcaseOverlays } from "../domains/showcase/showcase-overlays";
+import { useShowcaseSettings } from "../showcase-settings-context";
 import {
 	isShowcaseSortField,
 	type ShowcaseTableSearch,
 	showcaseTablePageSizes,
 } from "../showcase-table-search";
 
-type ShowcaseRow = {
-	component: string;
-	category: string;
-	status: string;
-};
+const columns: DataTableColumn<(typeof showcaseInventory)[number]>[] = [
+	{ accessorKey: "component", header: "Component" },
+	{ accessorKey: "category", header: "Category" },
+	{ accessorKey: "status", header: "Status" },
+];
 
-const showcaseTableFeatures = tableFeatures({
-	rowPaginationFeature,
-	rowSortingFeature,
-	paginatedRowModel: createPaginatedRowModel(),
-	sortedRowModel: createSortedRowModel(),
-	sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text },
-});
-
-const visibleComponents = [
-	"Button",
-	"IconButton",
-	"Badge",
-	"Alert",
-	"NotificationToast",
-	"Card",
-	"Avatar",
-	"Input",
-	"InputGroup",
-	"InputOtp",
-	"Textarea",
-	"Select",
-	"Combobox",
-	"Checkbox",
-	"RadioGroup",
-	"Switch",
-	"Tabs",
-	"Breadcrumb",
-	"Accordion",
-	"DropdownMenu",
-	"Pagination",
-	"ViewSwitcher",
-	"Dialog",
-	"Drawer",
-	"Popover",
-	"Tooltip",
-	"Progress",
-	"Skeleton",
-	"Spinner",
-	"Table",
-	"MiniTable",
-	"List",
-	"FileTree",
-	"DateFormat",
-	"NumberFormat",
+const exampleTabs = [
+	{
+		id: "account",
+		label: "Account",
+		panel: (
+			<>
+				<h3>Account Information</h3>
+				<input
+					className="demo-input"
+					aria-label="Account name"
+					defaultValue="Template User"
+				/>
+				<input
+					className="demo-input"
+					aria-label="Account handle"
+					defaultValue="@template-user"
+				/>
+			</>
+		),
+	},
+	{
+		id: "password",
+		label: "Password",
+		panel: (
+			<>
+				<h3>Password Security</h3>
+				<input
+					className="demo-input"
+					aria-label="Current password"
+					type="password"
+				/>
+				<input
+					className="demo-input"
+					aria-label="New password"
+					type="password"
+				/>
+			</>
+		),
+	},
+	{
+		id: "settings",
+		label: "Settings",
+		panel: (
+			<>
+				<h3>Global Settings</h3>
+				<label className="switch-row split">
+					<span>Public Profile</span>
+					<input type="checkbox" />
+				</label>
+			</>
+		),
+	},
 ] as const;
 
-const exampleTabs = ["account", "password", "settings"] as const;
-
-function containDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
-	if (event.key !== "Tab") return;
-	const controls = Array.from(
-		event.currentTarget.querySelectorAll<HTMLElement>(
-			"button:not(:disabled), input:not(:disabled)",
-		),
-	);
-	const current = controls.indexOf(document.activeElement as HTMLElement);
-	const next =
-		current < 0
-			? 0
-			: (current + (event.shiftKey ? -1 : 1) + controls.length) %
-				controls.length;
-	// Safari can omit checkboxes from its default Tab order. Keep every control reachable.
-	event.preventDefault();
-	controls[next]?.focus();
-}
-
 export function ShowcaseView() {
-	return <ShowcaseContent />;
-}
-
-function ShowcaseContent() {
 	const search = useSearch({ from: "/showcase" });
 	const navigate = useNavigate({ from: "/showcase" });
 	const [progress, setProgress] = useState(33);
@@ -147,103 +101,18 @@ function ShowcaseContent() {
 	const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 	const [acceptedTerms, setAcceptedTerms] = useState(true);
 	const [selectedPlan, setSelectedPlan] = useState("team");
-	const [activeTab, setActiveTab] = useState<
-		"account" | "password" | "settings"
-	>("account");
 	const [openAccordion, setOpenAccordion] = useState("tokens");
 	const [menuOpen, setMenuOpen] = useState(false);
-	const [popoverOpen, setPopoverOpen] = useState(false);
-	const [dialogOpen, setDialogOpen] = useState(false);
-	const dialogRef = useRef<HTMLDialogElement>(null);
-	useEffect(() => {
-		const dialog = dialogRef.current;
-		if (dialogOpen) dialog?.showModal();
-		else dialog?.close();
-	}, [dialogOpen]);
-	const [drawerOpen, setDrawerOpen] = useState(false);
-	const drawerRef = useRef<HTMLDialogElement>(null);
-	useEffect(() => {
-		const drawer = drawerRef.current;
-		if (drawerOpen) drawer?.showModal();
-		else drawer?.close();
-	}, [drawerOpen]);
 	const [activePage, setActivePage] = useState(2);
 	const [activeView, setActiveView] = useState<"grid" | "list">("grid");
 	const [copied, setCopied] = useState(false);
-	const {
-		settings,
-		setTheme,
-		setDensity,
-		setRadius,
-		setFontSize,
-		resetSettings,
-		showcaseStyle,
-	} = useShowcaseSettings();
-	const tableSorting = useMemo<SortingState>(
+	const { settings, showcaseStyle } = useShowcaseSettings();
+	const sorting = useMemo(
 		() =>
 			search.sortBy
-				? [
-						{
-							id: search.sortBy,
-							desc: search.sortDir === "desc",
-						},
-					]
+				? [{ id: search.sortBy, desc: search.sortDir === "desc" }]
 				: [],
 		[search.sortBy, search.sortDir],
-	);
-
-	const rows = useMemo<ShowcaseRow[]>(
-		() =>
-			visibleComponents.map((component) => ({
-				component,
-				category: getComponentCategory(component),
-				status: getComponentStatus(component),
-			})),
-		[],
-	);
-	const columns = useMemo<
-		ColumnDef<typeof showcaseTableFeatures, ShowcaseRow>[]
-	>(
-		() => [
-			{ accessorKey: "component", header: "Component" },
-			{ accessorKey: "category", header: "Category" },
-			{ accessorKey: "status", header: "Status" },
-		],
-		[],
-	);
-	const table = useTable({
-		features: showcaseTableFeatures,
-		data: rows,
-		columns,
-		state: {
-			sorting: tableSorting,
-			pagination: {
-				pageIndex: search.page - 1,
-				pageSize: search.pageSize,
-			},
-		},
-		onSortingChange: (updater) => {
-			const nextSorting =
-				typeof updater === "function" ? updater(tableSorting) : updater;
-			const primarySort = nextSorting[0];
-			if (!primarySort || !isShowcaseSortField(primarySort.id)) {
-				void updateTableSearch({
-					page: 1,
-					sortBy: undefined,
-					sortDir: undefined,
-				});
-				return;
-			}
-			void updateTableSearch({
-				page: 1,
-				sortBy: primarySort.id,
-				sortDir: primarySort.desc ? "desc" : "asc",
-			});
-		},
-	});
-	const visiblePageNumbers = getVisiblePageNumbers(
-		table.getPageCount(),
-		search.page,
 	);
 
 	function updateTableSearch(nextSearch: Partial<ShowcaseTableSearch>) {
@@ -283,117 +152,13 @@ function ShowcaseContent() {
 			<section className="component-showcase-header">
 				<div className="showcase-kicker">
 					<Grid2X2 className="icon" />
-					<span>{visibleComponents.length} components</span>
+					<span>{showcaseInventory.length} components</span>
 				</div>
 				<h1>Component Showcase</h1>
 				<p>Demonstrating the components from the template design system.</p>
 			</section>
 
-			<section
-				className="showcase-settings-panel"
-				aria-labelledby="appearance-heading"
-			>
-				<div className="showcase-settings-header">
-					<div>
-						<h2 id="appearance-heading">Appearance Controls</h2>
-						<p>Theme tokens persisted by React Context and localStorage.</p>
-					</div>
-					<button
-						type="button"
-						className="demo-button variant-outline"
-						onClick={resetSettings}
-					>
-						Reset
-					</button>
-				</div>
-				<div className="settings-grid">
-					<label className="settings-field" htmlFor="showcase-theme">
-						<span>Theme Color</span>
-						<select
-							id="showcase-theme"
-							value={settings.theme}
-							onChange={(event) =>
-								setTheme(event.target.value as ShowcaseTheme)
-							}
-						>
-							{showcaseThemeOptions.map((option) => (
-								<option key={option.value} value={option.value}>
-									{option.label}
-								</option>
-							))}
-						</select>
-					</label>
-					<div className="settings-field">
-						<span>Density</span>
-						<div className="settings-button-row">
-							{showcaseDensityOptions.map((option) => (
-								<button
-									type="button"
-									key={option.value}
-									className={settings.density === option.value ? "active" : ""}
-									aria-pressed={settings.density === option.value}
-									onClick={() => setDensity(option.value as ShowcaseDensity)}
-								>
-									{option.label}
-								</button>
-							))}
-						</div>
-					</div>
-					<div className="settings-field">
-						<span>Corner Radius</span>
-						<div className="settings-button-row">
-							{showcaseRadiusOptions.map((option) => (
-								<button
-									type="button"
-									key={option.value}
-									className={settings.radius === option.value ? "active" : ""}
-									aria-pressed={settings.radius === option.value}
-									onClick={() => setRadius(option.value as ShowcaseRadius)}
-								>
-									{option.label}
-								</button>
-							))}
-						</div>
-					</div>
-					<div className="settings-field">
-						<span>Font Size</span>
-						<div className="settings-button-row">
-							{showcaseFontSizeOptions.map((option) => (
-								<button
-									type="button"
-									key={option.value}
-									className={settings.fontSize === option.value ? "active" : ""}
-									aria-pressed={settings.fontSize === option.value}
-									onClick={() => setFontSize(option.value as ShowcaseFontSize)}
-								>
-									{option.label}
-								</button>
-							))}
-						</div>
-					</div>
-				</div>
-				<div className="theme-preview-row">
-					{showcaseThemeOptions.map((option) => (
-						<button
-							type="button"
-							key={option.value}
-							className={
-								settings.theme === option.value
-									? "theme-swatch active"
-									: "theme-swatch"
-							}
-							aria-label={option.label}
-							aria-pressed={settings.theme === option.value}
-							onClick={() => setTheme(option.value as ShowcaseTheme)}
-							style={
-								{
-									"--swatch-color": option.swatch,
-								} as CSSProperties & Record<"--swatch-color", string>
-							}
-						/>
-					))}
-				</div>
-			</section>
+			<ShowcaseAppearance />
 
 			<section className="showcase-section" aria-labelledby="actions-heading">
 				<h2 id="actions-heading">Actions & Feedback</h2>
@@ -721,101 +486,7 @@ function ShowcaseContent() {
 					<strong>Components</strong>
 				</nav>
 				<div className="nav-layout-grid">
-					<div className="tabs-card">
-						<div className="tabs-list" role="tablist" aria-label="Example tabs">
-							{exampleTabs.map((tab, index) => (
-								<button
-									type="button"
-									role="tab"
-									key={tab}
-									id={`example-tab-${tab}`}
-									aria-controls={`example-panel-${tab}`}
-									className={activeTab === tab ? "active" : ""}
-									aria-selected={activeTab === tab}
-									tabIndex={activeTab === tab ? 0 : -1}
-									onClick={() => setActiveTab(tab)}
-									onKeyDown={(event) => {
-										const nextIndex =
-											event.key === "ArrowRight"
-												? (index + 1) % exampleTabs.length
-												: event.key === "ArrowLeft"
-													? (index + exampleTabs.length - 1) %
-														exampleTabs.length
-													: event.key === "Home"
-														? 0
-														: event.key === "End"
-															? exampleTabs.length - 1
-															: undefined;
-										if (nextIndex === undefined) return;
-										event.preventDefault();
-										const next = exampleTabs[nextIndex];
-										if (!next) return;
-										setActiveTab(next);
-										document.getElementById(`example-tab-${next}`)?.focus();
-									}}
-								>
-									{tab[0]?.toUpperCase()}
-									{tab.slice(1)}
-								</button>
-							))}
-						</div>
-						<div className="tab-content">
-							<div
-								role="tabpanel"
-								id="example-panel-account"
-								aria-labelledby="example-tab-account"
-								// biome-ignore lint/a11y/noNoninteractiveTabindex: APG Tabs makes the panel a Tab stop so its heading is reachable.
-								tabIndex={0}
-								hidden={activeTab !== "account"}
-							>
-								<h3>Account Information</h3>
-								<input
-									className="demo-input"
-									aria-label="Account name"
-									defaultValue="Template User"
-								/>
-								<input
-									className="demo-input"
-									aria-label="Account handle"
-									defaultValue="@template-user"
-								/>
-							</div>
-							<div
-								role="tabpanel"
-								id="example-panel-password"
-								aria-labelledby="example-tab-password"
-								// biome-ignore lint/a11y/noNoninteractiveTabindex: APG Tabs makes the panel a Tab stop so its heading is reachable.
-								tabIndex={0}
-								hidden={activeTab !== "password"}
-							>
-								<h3>Password Security</h3>
-								<input
-									className="demo-input"
-									aria-label="Current password"
-									type="password"
-								/>
-								<input
-									className="demo-input"
-									aria-label="New password"
-									type="password"
-								/>
-							</div>
-							<div
-								role="tabpanel"
-								id="example-panel-settings"
-								aria-labelledby="example-tab-settings"
-								// biome-ignore lint/a11y/noNoninteractiveTabindex: APG Tabs makes the panel a Tab stop so its heading is reachable.
-								tabIndex={0}
-								hidden={activeTab !== "settings"}
-							>
-								<h3>Global Settings</h3>
-								<label className="switch-row split">
-									<span>Public Profile</span>
-									<input type="checkbox" />
-								</label>
-							</div>
-						</div>
-					</div>
+					<Tabs label="Example tabs" items={exampleTabs} />
 
 					<div className="disclosure-stack">
 						{["tokens", "layout", "forms"].map((item) => (
@@ -890,202 +561,34 @@ function ShowcaseContent() {
 				</div>
 			</section>
 
-			<section className="showcase-section" aria-labelledby="overlay-heading">
-				<h2 id="overlay-heading">Overlays & Panels</h2>
-				<div className="overlay-grid">
-					<div className="demo-card">
-						<h3>Dialog</h3>
-						<button
-							type="button"
-							className="demo-button primary"
-							onClick={(event) => {
-								event.currentTarget.focus();
-								setDialogOpen(true);
-							}}
-						>
-							Open Dialog
-						</button>
-					</div>
-					<div className="demo-card">
-						<h3>Popover</h3>
-						<div className="menu-wrap">
-							<button
-								type="button"
-								className="demo-button variant-outline"
-								aria-expanded={popoverOpen}
-								onClick={() => setPopoverOpen((value) => !value)}
-							>
-								<Info className="icon" />
-								Status
-							</button>
-							{popoverOpen ? (
-								<div className="popover-panel">
-									<strong>Healthy</strong>
-									<span>All checks are passing.</span>
-								</div>
-							) : null}
-						</div>
-					</div>
-					<div className="demo-card">
-						<h3>Drawer</h3>
-						<button
-							type="button"
-							className="demo-button secondary"
-							onClick={(event) => {
-								event.currentTarget.focus();
-								setDrawerOpen(true);
-							}}
-						>
-							<PanelRight className="icon" />
-							Open Panel
-						</button>
-					</div>
-					<div className="demo-card">
-						<h3>Tooltip</h3>
-						<div className="tooltip-anchor">
-							<button type="button" className="demo-icon-button">
-								<CreditCard className="icon" />
-							</button>
-							<span className="tooltip-bubble">Billing settings</span>
-						</div>
-					</div>
-				</div>
-			</section>
+			<ShowcaseOverlays />
 
 			<section className="showcase-section" aria-labelledby="table-heading">
 				<h2 id="table-heading">Data Display</h2>
 				<div className="data-layout-grid">
-					<div className="table-demo">
-						<div className="table-toolbar">
-							<div>
-								<strong>Component Inventory</strong>
-								<span>
-									{table.getPrePaginatedRowModel().rows.length} components
-								</span>
-							</div>
-							<label htmlFor="showcase-page-size">
-								Rows
-								<select
-									id="showcase-page-size"
-									value={search.pageSize}
-									onChange={(event) => {
-										table.setPageSize(Number(event.target.value));
-										void updateTableSearch({
-											page: 1,
-											pageSize: Number(event.target.value),
-										});
-									}}
-								>
-									{showcaseTablePageSizes.map((pageSize) => (
-										<option key={pageSize} value={pageSize}>
-											{pageSize}
-										</option>
-									))}
-								</select>
-							</label>
-						</div>
-						<div className="table-panel">
-							<table>
-								<thead>
-									{table.getHeaderGroups().map((headerGroup) => (
-										<tr key={headerGroup.id}>
-											{headerGroup.headers.map((header) => (
-												<th key={header.id}>
-													{header.isPlaceholder ? null : (
-														<button
-															type="button"
-															className="table-sort-button"
-															onClick={header.column.getToggleSortingHandler()}
-															aria-label={`Sort by ${String(
-																header.column.columnDef.header,
-															)}`}
-														>
-															<span>
-																{flexRender(
-																	header.column.columnDef.header,
-																	header.getContext(),
-																)}
-															</span>
-															<span
-																className="table-sort-icon"
-																aria-hidden="true"
-															>
-																{getSortIndicator(header.column.getIsSorted())}
-															</span>
-														</button>
-													)}
-												</th>
-											))}
-										</tr>
-									))}
-								</thead>
-								<tbody>
-									{table.getRowModel().rows.map((row) => (
-										<tr key={row.id}>
-											{row.getAllCells().map((cell) => (
-												<td key={cell.id}>
-													{flexRender(
-														cell.column.columnDef.cell,
-														cell.getContext(),
-													)}
-												</td>
-											))}
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
-						<div className="table-pagination-bar">
-							<div className="table-page-summary">
-								Page {table.state.pagination.pageIndex + 1} of{" "}
-								{table.getPageCount()}
-							</div>
-							<nav className="table-pagination" aria-label="Table pagination">
-								<button
-									type="button"
-									onClick={() => {
-										table.previousPage();
-										void updateTableSearch({
-											page: search.page - 1,
-										});
-									}}
-									disabled={!table.getCanPreviousPage()}
-								>
-									Previous
-								</button>
-								{visiblePageNumbers.map((pageNumber) => (
-									<button
-										type="button"
-										key={pageNumber}
-										className={search.page === pageNumber ? "active" : ""}
-										aria-current={
-											search.page === pageNumber ? "page" : undefined
-										}
-										onClick={() => {
-											table.setPageIndex(pageNumber - 1);
-											void updateTableSearch({
-												page: pageNumber,
-											});
-										}}
-									>
-										{pageNumber}
-									</button>
-								))}
-								<button
-									type="button"
-									onClick={() => {
-										table.nextPage();
-										void updateTableSearch({
-											page: search.page + 1,
-										});
-									}}
-									disabled={!table.getCanNextPage()}
-								>
-									Next
-								</button>
-							</nav>
-						</div>
-					</div>
+					<DataTable
+						title="Component Inventory"
+						rowLabel="components"
+						rows={showcaseInventory}
+						columns={columns}
+						page={search.page}
+						pageSize={search.pageSize}
+						pageSizes={showcaseTablePageSizes}
+						sorting={sorting}
+						onPageChange={(page) => void updateTableSearch({ page })}
+						onPageSizeChange={(pageSize) =>
+							void updateTableSearch({ page: 1, pageSize })
+						}
+						onSortingChange={([sort]) => {
+							const sortBy =
+								sort && isShowcaseSortField(sort.id) ? sort.id : undefined;
+							void updateTableSearch({
+								page: 1,
+								sortBy,
+								sortDir: sortBy ? (sort?.desc ? "desc" : "asc") : undefined,
+							});
+						}}
+					/>
 					<div className="side-data">
 						<div className="mini-table">
 							<div>
@@ -1118,165 +621,7 @@ function ShowcaseContent() {
 					</div>
 				</div>
 			</section>
-
-			<dialog
-				ref={dialogRef}
-				className="modal-panel"
-				aria-labelledby="deployment-dialog-title"
-				onCancel={() => setDialogOpen(false)}
-				onClose={(event) => {
-					if (!event.currentTarget.open) setDialogOpen(false);
-				}}
-				onKeyDown={containDialogFocus}
-			>
-				<header>
-					<h3 id="deployment-dialog-title">Confirm deployment</h3>
-					<button
-						type="button"
-						className="demo-icon-button"
-						aria-label="Close dialog"
-						onClick={() => setDialogOpen(false)}
-					>
-						<X className="icon" />
-					</button>
-				</header>
-				<p>Deploy the current template snapshot.</p>
-				<footer>
-					<button
-						type="button"
-						className="demo-button variant-outline"
-						onClick={() => setDialogOpen(false)}
-					>
-						Cancel
-					</button>
-					<button
-						type="button"
-						className="demo-button primary"
-						onClick={() => setDialogOpen(false)}
-					>
-						Deploy
-					</button>
-				</footer>
-			</dialog>
-
-			<dialog
-				ref={drawerRef}
-				className="drawer-panel"
-				aria-label="Settings panel"
-				onCancel={() => setDrawerOpen(false)}
-				onClose={(event) => {
-					if (!event.currentTarget.open) setDrawerOpen(false);
-				}}
-				onKeyDown={containDialogFocus}
-			>
-				<header>
-					<h3>Panel</h3>
-					<button
-						type="button"
-						className="demo-icon-button"
-						aria-label="Close panel"
-						onClick={() => setDrawerOpen(false)}
-					>
-						<X className="icon" />
-					</button>
-				</header>
-				<div className="switch-column">
-					<label className="switch-row split">
-						<span>Audit log</span>
-						<input type="checkbox" defaultChecked />
-					</label>
-					<label className="switch-row split">
-						<span>Compact mode</span>
-						<input type="checkbox" />
-					</label>
-				</div>
-			</dialog>
 		</main>
-	);
-}
-
-function getComponentCategory(component: string) {
-	if (
-		[
-			"Button",
-			"IconButton",
-			"Badge",
-			"Alert",
-			"NotificationToast",
-			"Progress",
-			"Skeleton",
-			"Spinner",
-		].includes(component)
-	) {
-		return "Actions & Feedback";
-	}
-	if (
-		[
-			"Input",
-			"InputGroup",
-			"InputOtp",
-			"Textarea",
-			"Select",
-			"Combobox",
-			"Checkbox",
-			"RadioGroup",
-			"Switch",
-		].includes(component)
-	) {
-		return "Forms";
-	}
-	if (
-		[
-			"Tabs",
-			"Breadcrumb",
-			"Accordion",
-			"DropdownMenu",
-			"Pagination",
-			"ViewSwitcher",
-		].includes(component)
-	) {
-		return "Navigation";
-	}
-	if (["Dialog", "Drawer", "Popover", "Tooltip"].includes(component)) {
-		return "Overlays";
-	}
-	if (["Table", "MiniTable", "List", "FileTree"].includes(component)) {
-		return "Data Display";
-	}
-	return "Content";
-}
-
-function getComponentStatus(component: string) {
-	const category = getComponentCategory(component);
-	if (category === "Navigation" || category === "Overlays") {
-		return "Interactive";
-	}
-	if (category === "Actions & Feedback" || category === "Forms") {
-		return "Ready";
-	}
-	return "Documented";
-}
-
-function getSortIndicator(sortState: false | "asc" | "desc") {
-	if (sortState === "asc") {
-		return <ArrowUp className="icon" />;
-	}
-	if (sortState === "desc") {
-		return <ArrowDown className="icon" />;
-	}
-	return <ArrowUpDown className="icon" />;
-}
-
-function getVisiblePageNumbers(pageCount: number, currentPage: number) {
-	const safePageCount = Math.max(pageCount, 1);
-	const safeCurrentPage = Math.min(Math.max(currentPage, 1), safePageCount);
-	const startPage = Math.max(1, safeCurrentPage - 1);
-	const endPage = Math.min(safePageCount, startPage + 2);
-	const adjustedStartPage = Math.max(1, endPage - 2);
-
-	return Array.from(
-		{ length: endPage - adjustedStartPage + 1 },
-		(_, index) => adjustedStartPage + index,
 	);
 }
 

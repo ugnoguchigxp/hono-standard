@@ -1,1 +1,2 @@
-bun run --silent verify:commit
+#!/bin/sh
+exec bun run --silent verify:commit

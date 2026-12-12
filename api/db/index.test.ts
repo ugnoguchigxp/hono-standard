@@ -83,6 +83,7 @@ describe("PostgreSQL database runtime", () => {
 				rows: [
 					{ filename: "0001_auth.sql" },
 					{ filename: "0002_refresh_token_reuse_detection.sql" },
+					{ filename: "0003_dedupe_auth_indexes.sql" },
 				],
 			})
 			.mockResolvedValueOnce({ rows: [] });
@@ -125,13 +126,16 @@ describe("PostgreSQL database runtime", () => {
 		await runtime.close();
 	});
 
-	it("rejects readiness when required tables are missing", async () => {
+	it.each([
+		{ users: null, refresh_tokens: "refresh_tokens" },
+		{ users: "users", refresh_tokens: null },
+	])("rejects readiness when a required table is missing", async (tables) => {
 		const { createDbRuntime } = await import("./index");
 		query
 			.mockResolvedValueOnce({ rows: [] })
 			.mockResolvedValueOnce({ rows: [] })
 			.mockResolvedValueOnce({
-				rows: [{ users: "users", refresh_tokens: null }],
+				rows: [tables],
 			})
 			.mockResolvedValueOnce({ rows: [] });
 		connect.mockResolvedValueOnce({ query, release });
@@ -141,6 +145,26 @@ describe("PostgreSQL database runtime", () => {
 
 		await expect(runtime.checkReady()).rejects.toThrow("tables are missing");
 		expect(query).toHaveBeenLastCalledWith("ROLLBACK");
+		await runtime.close();
+	});
+
+	it("releases a connection and allows retry when it cannot start a readiness transaction", async () => {
+		const { createDbRuntime } = await import("./index");
+		const startupError = new Error("write transaction unavailable");
+		query.mockRejectedValue(startupError);
+		connect.mockResolvedValue({ query, release });
+		const runtime = createDbRuntime({
+			databaseUrl: "postgres://localhost/hono_standard",
+		} as AppEnv);
+
+		const attempt = runtime.checkReady();
+		expect(runtime.checkReady()).toBe(attempt);
+		await expect(attempt).rejects.toBe(startupError);
+		expect(query.mock.calls).toEqual([["BEGIN READ WRITE"]]);
+		expect(release).toHaveBeenCalledOnce();
+
+		await expect(runtime.checkReady()).rejects.toBe(startupError);
+		expect(connect).toHaveBeenCalledTimes(2);
 		await runtime.close();
 	});
 });

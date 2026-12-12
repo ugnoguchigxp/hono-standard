@@ -22,7 +22,7 @@ test("tabs use a single Tab stop, arrow navigation, and labelled panels", async 
 			page.getByRole("tablist").locator('[tabindex="0"]'),
 		).toHaveCount(1);
 		const panelId = await selected.getAttribute("aria-controls");
-		await expect(page.locator(`#${panelId}`)).toBeVisible();
+		await expect(page.locator(`[id="${panelId}"]`)).toBeVisible();
 	}
 	await page.keyboard.press("Tab");
 	await expect(
@@ -60,7 +60,7 @@ test("drawer contains focus, closes with Escape, and restores the trigger", asyn
 test("showcase reflows at narrow widths and keeps table scrolling inside its panel", async ({
 	page,
 }) => {
-	for (const width of [320, 390, 768]) {
+	for (const width of [320, 390, 721, 768]) {
 		await page.setViewportSize({ width, height: 844 });
 		await page.goto("/showcase?page=1&pageSize=10");
 		await expect(
@@ -82,6 +82,49 @@ test("showcase reflows at narrow widths and keeps table scrolling inside its pan
 	}
 });
 
+test("Home defers the table library and Showcase restores table state from its URL", async ({
+	page,
+}) => {
+	const tableChunks: string[] = [];
+	page.on("response", (response) => {
+		const path = new URL(response.url()).pathname;
+		if (path.startsWith("/assets/tanstack-table-")) tableChunks.push(path);
+	});
+	await page.goto("/");
+	await expect(
+		page.getByRole("heading", { name: "Welcome to Hono Standard" }),
+	).toBeVisible();
+	expect(tableChunks).toEqual([]);
+
+	await page
+		.getByRole("navigation", { name: "Primary" })
+		.getByRole("link", { name: "Showcase" })
+		.click();
+	const table = page.getByRole("table", { name: "Component Inventory" });
+	await expect(table).toBeVisible();
+	expect(tableChunks.length).toBeGreaterThan(0);
+	const component = table.getByRole("columnheader", {
+		name: "Component",
+	});
+	await component.getByRole("button").click();
+	await expect(component).toHaveAttribute("aria-sort", "ascending");
+	await expect(page).toHaveURL(/sortBy=component/);
+	await page.getByRole("button", { name: "Next", exact: true }).click();
+	await expect(page).toHaveURL(/page=2/);
+	const currentPage = page
+		.getByRole("navigation", { name: "Table pagination" })
+		.getByRole("button", { name: "2", exact: true });
+	await expect(currentPage).toHaveAttribute("aria-current", "page");
+	const firstRow = table.getByRole("row").nth(1);
+	const cells = firstRow.getByRole("cell");
+	await expect(cells).toHaveCount(3);
+	const content = await cells.allTextContents();
+	await page.reload();
+	await expect(cells).toHaveText(content);
+	await expect(component).toHaveAttribute("aria-sort", "ascending");
+	await expect(currentPage).toHaveAttribute("aria-current", "page");
+});
+
 test("public screens render", async ({ page }) => {
 	await page.goto("/");
 	await expect(
@@ -99,6 +142,85 @@ test("public screens render", async ({ page }) => {
 	await expect(
 		page.getByRole("heading", { name: "Component Showcase" }),
 	).toBeVisible();
+});
+
+test("login explains invalid fields and allows a retry after a connection failure", async ({
+	page,
+}) => {
+	await page.goto("/login");
+	const email = page.getByLabel("Email");
+	const password = page.getByLabel("Password");
+	const submit = page.getByRole("button", { name: "ログイン" });
+	const loginRequests: string[] = [];
+	page.on("request", (request) => {
+		if (new URL(request.url()).pathname === "/api/auth/login") {
+			loginRequests.push(request.method());
+		}
+	});
+
+	await submit.click();
+	await expect(email).toBeFocused();
+	await expect(email).toHaveAccessibleDescription(
+		"メールアドレスを入力してください。",
+	);
+	await expect(password).toHaveAccessibleDescription(
+		"パスワードを入力してください。",
+	);
+	await expect(email).toHaveAttribute("aria-invalid", "true");
+	await expect(password).toHaveAttribute("aria-invalid", "true");
+
+	await email.fill("invalid");
+	await submit.click();
+	await expect(email).toHaveAccessibleDescription(
+		"メールアドレスの形式を確認してください。",
+	);
+	await email.fill("admin@example.com");
+	await submit.click();
+	await expect(password).toBeFocused();
+	await expect(email).toHaveAttribute("aria-invalid", "false");
+	expect(loginRequests).toEqual([]);
+
+	await password.fill("password123456");
+	await page.route("**/api/auth/login", (route) => route.abort(), { times: 1 });
+	await submit.click();
+	await expect(page.getByRole("alert")).toContainText(
+		"もう一度お試しください。",
+	);
+	await submit.click();
+	await expect(
+		page.getByRole("heading", { name: "Welcome to Hono Standard" }),
+	).toBeVisible();
+	await expect(page.getByRole("button", { name: "Logout" })).toBeVisible();
+	expect(loginRequests).toEqual(["POST", "POST"]);
+});
+
+test("the account link restores access to logout after reloading Home", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const account = page.getByRole("link", { name: "Account", exact: true });
+	await account.click();
+	await page.getByLabel("Email").fill("admin@example.com");
+	await page.getByLabel("Password").fill("password123456");
+	await page.getByRole("button", { name: "ログイン" }).click();
+	const home = page.getByRole("heading", { name: "Welcome to Hono Standard" });
+	await expect(home).toBeVisible();
+	await expect(page.getByRole("button", { name: "Logout" })).toBeVisible();
+
+	const sessionChecks: string[] = [];
+	page.on("request", (request) => {
+		if (new URL(request.url()).pathname === "/api/auth/me") {
+			sessionChecks.push(request.method());
+		}
+	});
+	await page.reload();
+	await expect(home).toBeVisible();
+	expect(sessionChecks).toEqual([]);
+	await account.click();
+	await expect(page.getByRole("heading", { name: "Signed in" })).toBeVisible();
+	await page.getByRole("button", { name: "Logout" }).click();
+	await expect(page.getByLabel("Email")).toBeVisible();
+	await expect(page.getByRole("button", { name: "Logout" })).toHaveCount(0);
 });
 
 test("login unlocks the protected route and logout clears the session", async ({

@@ -4,6 +4,8 @@ Hono APIとReact/Vite frontendを同一originで配信する、認証・protecte
 
 ## Setup
 
+CIと同じツールチェーンは Bun 1.4.5 と `.node-version` に記載の Node.js です。
+
 ```bash
 bun run bootstrap
 bun run dev
@@ -21,9 +23,9 @@ bun run verify:e2e
 
 ## API
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/health` | liveness endpoint |
+| Method | Path          | Description       |
+| ------ | ------------- | ----------------- |
+| `GET`  | `/api/health` | liveness endpoint |
 
 新しいAPIは`api/routes/`に置いて`api/app/hono.ts`へ登録し、共有contractが必要になった時点で`shared/schemas/`へ追加します。application tableは`api/db/schema.ts`と`drizzle/*.sql`へ追加してください。
 

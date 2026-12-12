@@ -261,3 +261,13 @@ bun run seed:dev
 ```
 
 既定値は `admin@example.com` / `password123456` です。変更する場合は `DEV_ADMIN_EMAIL`、`DEV_ADMIN_NAME`、`DEV_ADMIN_PASSWORD` を使います。この command は `NODE_ENV=production` では失敗します。
+
+## v1.7.0 の要件と検証
+
+PostgreSQL 17。認証なし版も PostgreSQL を使用します。
+
+Bun 1.4.5 と `.node-version` の Node.js を使い、`bun install --frozen-lockfile`、`bun run verify`、`bun run verify:e2e`、`bun run audit` を実行します。既存DBには `0003_dedupe_auth_indexes.sql` を順番どおりに適用します。メールとトークンの列の一意制約を維持します。
+
+負荷試験は検証用 PostgreSQL サーバーを `DATABASE_URL` に指定します。ロールには一時DBを作成できる権限が必要です。
+既定10分間の継続負荷は `bun run verify:load:sustained --output /tmp/hono-load.json` で実行します。
+「Account」からログインとログアウトに進めます。認証なし版のCIで生成・初期化・標準検証・E2Eを確認します。
