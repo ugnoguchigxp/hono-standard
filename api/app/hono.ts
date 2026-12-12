@@ -190,7 +190,7 @@ async function createRuntime(): Promise<AppRuntime> {
 
 	const agenticLogger = createAgenticLogger(env.openAiAgenticSearchDebug);
 	const agenticDisabledReason = !env.openAiApiKey
-		? "Agentic search requires OPENAI_API_KEY, or AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT."
+		? "Agentic search requires OPENAI_API_KEY or OPEN_AI_API_KEY. For Azure, set AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT."
 		: env.openAiCredentialSource === "azure" && !env.openAiBaseUrl
 			? "AZURE_OPENAI_ENDPOINT (or OPENAI_BASE_URL) is required when using AZURE_OPENAI_API_KEY for Agentic search."
 			: null;

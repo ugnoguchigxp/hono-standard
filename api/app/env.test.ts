@@ -194,6 +194,22 @@ describe("readAppEnv", () => {
 		expect(env.openAiBaseUrl).toBe(expected);
 	});
 
+	it.each([
+		[undefined, "exported-key"],
+		["  ", "exported-key"],
+		["project-key", "project-key"],
+	])("resolves the OpenAI key with OPENAI_API_KEY=%j", (canonicalKey, expected) => {
+		const env = readAppEnv({
+			OPENAI_API_KEY: canonicalKey,
+			OPEN_AI_API_KEY: " exported-key ",
+			AZURE_OPENAI_API_KEY: "azure-key",
+			AZURE_OPENAI_ENDPOINT: "https://resource.openai.azure.com",
+		});
+		expect(env.openAiApiKey).toBe(expected);
+		expect(env.openAiCredentialSource).toBe("openai");
+		expect(env.openAiBaseUrl).toBeUndefined();
+	});
+
 	it("normalizes Azure credentials and endpoint precedence", () => {
 		const env = readAppEnv({
 			AZURE_OPENAI_API_KEY: "azure-key",

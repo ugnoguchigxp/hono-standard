@@ -18,6 +18,7 @@ Object.assign(process.env, {
 	AZURE_OPENAI_ENDPOINT: "",
 	AZURE_OPENAI_API_KEY: "",
 	OPENAI_API_KEY: "",
+	OPEN_AI_API_KEY: "",
 	EXA_API_KEY: "",
 	BRAVE_SEARCH_API_KEY: "",
 	JWT_SECRET: "hono-standard-e2e-jwt-secret-change-this",

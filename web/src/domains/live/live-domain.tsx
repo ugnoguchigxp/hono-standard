@@ -112,7 +112,8 @@ export default function LiveDomain() {
 				) : null}
 				{config?.enabled === false ? (
 					<p className="live-notice">
-						サーバーに OPENAI_API_KEY を設定すると音声を開始できます。
+						サーバーに OPENAI_API_KEY または OPEN_AI_API_KEY
+						を設定すると音声を開始できます。
 					</p>
 				) : null}
 				{session.error ? (

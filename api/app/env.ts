@@ -76,6 +76,7 @@ const EnvSchema = z.object({
 	EXA_API_KEY: optionalTrimmedString,
 	BRAVE_SEARCH_API_KEY: optionalTrimmedString,
 	OPENAI_API_KEY: optionalTrimmedString,
+	OPEN_AI_API_KEY: optionalTrimmedString,
 	OPENAI_BASE_URL: optionalUrl,
 	LIVE_RESPONSES_MODEL: optionalTrimmedString,
 	LIVE_BROWSER_CDP: optionalTrimmedString.refine(
@@ -235,19 +236,20 @@ export function readAppEnv(env: NodeJS.ProcessEnv = process.env): AppEnv {
 	if (!corsOrigins.includes(appOrigin)) {
 		corsOrigins.push(appOrigin);
 	}
-	const openAiCredentialSource = parsed.OPENAI_API_KEY
+	const openAiProjectKey = parsed.OPENAI_API_KEY ?? parsed.OPEN_AI_API_KEY;
+	const openAiCredentialSource = openAiProjectKey
 		? "openai"
 		: parsed.AZURE_OPENAI_API_KEY
 			? "azure"
 			: "none";
-	const openAiApiKey = parsed.OPENAI_API_KEY || parsed.AZURE_OPENAI_API_KEY;
+	const openAiApiKey = openAiProjectKey ?? parsed.AZURE_OPENAI_API_KEY;
 	const configuredOpenAiBaseUrl = normalizeOpenAiBaseUrl(
 		parsed.OPENAI_BASE_URL,
 	);
 	const azureCompatibleBaseUrl = toAzureCompatibleBaseUrl(
 		parsed.AZURE_OPENAI_ENDPOINT,
 	);
-	const openAiBaseUrl = parsed.OPENAI_API_KEY
+	const openAiBaseUrl = openAiProjectKey
 		? configuredOpenAiBaseUrl
 		: (azureCompatibleBaseUrl ?? configuredOpenAiBaseUrl);
 	const openAiApiVersion = APP_CONFIG_DEFAULTS.openAiApiVersion;

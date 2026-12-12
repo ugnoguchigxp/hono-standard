@@ -67,7 +67,7 @@ printf '%s\n' '<password>' | bun run auth:create-admin -- --email admin@example.
 
 `RAG/live` の `/live` は、`gpt-live-1.1` と WebRTC を使う音声チャットです。ログインして「音声を開始」を選ぶと、あなたと AI の発言が同じ画面に文字で表示されます。接続中は文字で入力することもできます。文字起こしは画面を開いている間に表示します。
 
-1. セットアップ手順に沿って DB とログインユーザーを用意します。`.env` の `OPENAI_API_KEY` に GPT-Live を利用できる OpenAI プロジェクトキーを設定します。委譲先のモデルは `LIVE_RESPONSES_MODEL` で変更できます。既定は `gpt-5.6-terra` です。
+1. セットアップ手順に沿って DB とログインユーザーを用意します。GPT-Live を利用できる OpenAI プロジェクトキーを `OPENAI_API_KEY` または `OPEN_AI_API_KEY` に設定します。シェルで `export` している場合は、そのシェルからアプリを起動します。委譲先のモデルは `LIVE_RESPONSES_MODEL` で変更できます。既定は `gpt-5.6-terra` です。
 2. 検索を試す場合は `CONTENT_ROOT/pages/<category>/` に Markdown を入れて `bun run import:markdown` を実行します。備品貸出デモでは、台帳の操作ガイド、貸出ルール、マイクの付属品の3資料を取り込めます。取り込み時に Ruri が文書の埋め込みを作ります。 [備品貸出デモ](examples/equipment-loan/README.md)
 3. アプリを localhost または HTTPS で開いてログインし、ヘッダーの「Live」を選びます。「こんにちは」から始めて、「登録資料では備品貸出期間は何日ですか」と聞きます。資料が必要なときにエージェントが SQLite を検索し、根拠を音声で返します。参照先は「検索・ブラウザ操作」に表示されます。
 
@@ -91,7 +91,7 @@ Live のセッションと検索・操作履歴は実行中のアプリ内に保
 | `AZURE_OPENAI_ENDPOINT` | text chat yes | Azure OpenAI endpoint | none |
 | `AZURE_OPENAI_API_KEY` | text chat yes | Azure OpenAI API key | none |
 | `AZURE_OPENAI_DEPLOYMENT` | no | chat completion deployment | `gpt-4o-mini` |
-| `OPENAI_API_KEY` | Live yes | GPT-Live を利用できる OpenAI プロジェクトキー | none |
+| `OPENAI_API_KEY` または `OPEN_AI_API_KEY` | Live yes | GPT-Live を利用できる OpenAI プロジェクトキー。両方設定した場合は `OPENAI_API_KEY` を優先します | none |
 | `LIVE_RESPONSES_MODEL` | no | Live の委譲先 Responses モデル | `gpt-5.6-terra` |
 | `LIVE_BROWSER_CDP` | browser demo yes | `chrome`、`msedge`、またはループバック上の CDP URL | none |
 | `JWT_SECRET` | production yes | JWT signing secret。32 文字以上。production では未設定または dev default のままだと起動しません | dev default |

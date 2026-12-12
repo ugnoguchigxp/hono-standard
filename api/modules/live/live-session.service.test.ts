@@ -1,3 +1,4 @@
+import { AuthenticationError } from "openai";
 import { describe, expect, it, vi } from "vitest";
 import type { LiveProvider, LiveSideband } from "../../providers/OpenAiLiveProvider";
 import type { BrowserDemo } from "./browser-demo";
@@ -215,6 +216,23 @@ describe("GPT-Live session", () => {
 		await search.promise;
 		expect(f.send.mock.calls.map(([value]) => value.type)).toEqual(["response.item.create", "response.create", "session.close"]);
 		f.handlers().onClose();
+		f.handlers().onClose();
+		expect(f.close).toHaveBeenCalledOnce();
+	});
+
+	it("reports an expired OpenAI key without exposing upstream error details", async () => {
+		const f = fixture();
+		f.create.mockRejectedValueOnce(new AuthenticationError(401, {
+			code: "expired_secret_key", message: "Internal provider details",
+		}, undefined, new Headers()));
+		await expect(f.start()).rejects.toMatchObject({
+			status: 502,
+			message: "OpenAI API キーの有効期限が切れています。新しいプロジェクト API キーに更新してください。",
+		});
+		expect(f.attach).not.toHaveBeenCalled();
+		const { sessionId } = await f.start();
+		f.service.stop("user", sessionId);
+		expect(f.send).toHaveBeenCalledWith({ type: "session.close" });
 		f.handlers().onClose();
 		expect(f.close).toHaveBeenCalledOnce();
 	});

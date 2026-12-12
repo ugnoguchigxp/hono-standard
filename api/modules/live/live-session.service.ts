@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { AuthenticationError } from "openai";
 import type { SidebandServerEvent } from "openai/resources/live/sideband/sideband";
 import { z } from "zod";
 import type {
@@ -72,7 +73,10 @@ export class LiveSessionService {
 	): Promise<LiveSessionAnswer> {
 		const provider = this.deps.provider;
 		if (!provider)
-			throw new HttpError(503, "OPENAI_API_KEY を設定してください。");
+			throw new HttpError(
+				503,
+				"OPENAI_API_KEY または OPEN_AI_API_KEY を設定してください。",
+			);
 		if (this.sessions.has(userId)) {
 			throw new HttpError(
 				409,
@@ -150,8 +154,17 @@ export class LiveSessionService {
 				lifetimeMs,
 			).unref();
 			return { sessionId: session.id, sdp: call.transport.sdp };
-		} catch {
+		} catch (error) {
 			if (!session.cancel.signal.aborted) this.dispose(session);
+			if (
+				error instanceof AuthenticationError &&
+				error.code === "expired_secret_key"
+			) {
+				throw new HttpError(
+					502,
+					"OpenAI API キーの有効期限が切れています。新しいプロジェクト API キーに更新してください。",
+				);
+			}
 			throw new HttpError(
 				502,
 				"GPT-Live に接続できませんでした。API キーとモデルへのアクセスを確認してください。",
